@@ -43,7 +43,7 @@ const FOV: Record<CamMode, number> = { free: 42, third: 50, first: 66 }
 const PITCH: Record<'third' | 'first', [number, number]> = { third: [-0.45, 1.25], first: [-1.35, 1.35] }
 const FREE_SPEED = 14
 const FREE_BOOST = 32
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE', 'ControlLeft', 'ControlRight'])
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE'])
 
 const euler = new THREE.Euler(0, 0, 0, 'YXZ')
 const lookQuat = (yaw: number, pitch: number, out: THREE.Quaternion) => out.setFromEuler(euler.set(-pitch, yaw + Math.PI, 0))
@@ -407,7 +407,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         cam.fov += (FOV.free - cam.fov) * k(4)
         cam.updateProjectionMatrix()
       }
-      // bird-flight free camera: WASD / Arrows fly in view dir, E/Space up, Q/Ctrl down, Shift boost
+      // bird-flight free camera: WASD / Arrows fly in view dir, E/Space up, Q down, Shift boost
       const cc = controls.current
       if (cc) {
         cc.getPosition(st.freePos)
@@ -416,7 +416,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         const closeScale = THREE.MathUtils.clamp(dist / 14, 0.42, 1)
         const fIn = +(K.has('KeyW') || K.has('ArrowUp')) - +(K.has('KeyS') || K.has('ArrowDown'))
         const sIn = +(K.has('KeyD') || K.has('ArrowRight')) - +(K.has('KeyA') || K.has('ArrowLeft'))
-        const uIn = +(K.has('KeyE') || K.has('Space')) - +(K.has('KeyQ') || K.has('ControlLeft') || K.has('ControlRight'))
+        const uIn = +(K.has('KeyE') || K.has('Space')) - +K.has('KeyQ')
         const want = st.freeWant.set(0, 0, 0)
         if (fIn || sIn || uIn) {
           st.freeFwd.set(0, 0, -1).applyQuaternion(cam.quaternion).normalize()

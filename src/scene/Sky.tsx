@@ -147,7 +147,7 @@ const cloudFrag = /* glsl */ `
     #include <fog_fragment>
   }`
 
-interface CloudLayer { count: number; rMin: number; rMax: number; yMin: number; yMax: number; sMin: number; sMax: number; seed: number; opacity: number }
+interface CloudLayer { count: number; rMin: number; rMax: number; yMin: number; yMax: number; sMin: number; sMax: number; seed: number; opacity: number; /** keep |z| at least this large: clouds drift along x, so they never cross the islands */ clearZ?: number }
 
 function Clouds(o: CloudLayer) {
   const ref = useRef<THREE.InstancedMesh>(null)
@@ -177,8 +177,9 @@ function Clouds(o: CloudLayer) {
     for (let i = 0; i < o.count; i++) {
       const a = r() * Math.PI * 2, d = o.rMin + Math.sqrt(r()) * (o.rMax - o.rMin)
       const s = o.sMin + r() * (o.sMax - o.sMin)
+      const z = o.clearZ ? (i % 4 === 3 ? 1 : -1) * (o.clearZ + r() * (o.rMax - o.clearZ)) : Math.sin(a) * d
       // column 0/1 = scale, column 2.x = drift speed, column 3 = centre
-      m.set(s, 0, 0.3 + r() * 0.5, Math.cos(a) * d, 0, s * 0.5, 0, o.yMin + r() * (o.yMax - o.yMin), 0, 0, 1, Math.sin(a) * d, 0, 0, 0, 1)
+      m.set(s, 0, 0.3 + r() * 0.5, Math.cos(a) * d, 0, s * 0.5, 0, o.yMin + r() * (o.yMax - o.yMin), 0, 0, 1, z, 0, 0, 0, 1)
       ref.current!.setMatrixAt(i, m)
     }
     ref.current!.instanceMatrix.needsUpdate = true
@@ -188,16 +189,15 @@ function Clouds(o: CloudLayer) {
   </instancedMesh>
 }
 
-const SEA: CloudLayer = { count: 220, rMin: 20, rMax: 180, yMin: -34, yMax: -22, sMin: 16, sMax: 40, seed: 1, opacity: 1 }
-const HIGH: CloudLayer = { count: 26, rMin: 110, rMax: 190, yMin: 8, yMax: 45, sMin: 30, sMax: 60, seed: 2, opacity: 0.85 }
-const WISPS: CloudLayer = { count: 14, rMin: 16, rMax: 40, yMin: -14, yMax: -6, sMin: 8, sMax: 16, seed: 3, opacity: 0.55 }
+// a thin sea well below the islands, and a few high clouds beyond them that never drift in front of the view
+const SEA: CloudLayer = { count: 70, rMin: 20, rMax: 180, yMin: -40, yMax: -30, sMin: 16, sMax: 36, seed: 1, opacity: 0.9 }
+const HIGH: CloudLayer = { count: 9, rMin: 0, rMax: 190, yMin: 8, yMax: 38, sMin: 26, sMax: 46, seed: 2, opacity: 0.7, clearZ: 135 }
 
 export function CloudLayers() {
   return (
     <>
       <Clouds {...SEA} />
       <Clouds {...HIGH} />
-      <Clouds {...WISPS} />
     </>
   )
 }

@@ -46,7 +46,7 @@ export function Overlay({ controls }: { controls: RefObject<CameraControls | nul
       </nav>
       <p className={'hint' + ((exploring ? locked : !hint) ? ' faded' : '')} onMouseEnter={() => setHint(true)}>
         {!exploring
-          ? 'WASD / Arrows fly · E/Space up · Q/Ctrl down · Shift boost · Drag orbit · V explore'
+          ? 'WASD / Arrows fly · E/Space up · Q down · Shift boost · Drag orbit · V explore'
           : locked
             ? 'Esc releases the mouse'
             : 'Click the scene to look around · WASD to walk'}
