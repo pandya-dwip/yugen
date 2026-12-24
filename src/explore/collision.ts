@@ -285,6 +285,8 @@ export function pushOut(p: { x: number; z: number }, y: number, h = CHAR_H, r = 
     if (d > R + 1.5) continue
     const rim = rimY(L, a)
     if (y > rim - 0.45) continue // on (or stepping up to) the top: surfaces decide
+    // sunken valleys (the mountain amphitheatre) lie far below the rim yet are open ground, not rock
+    if (d <= R && y > heightAt(L, p.x, p.z) - 0.45) continue
     // sample the wall at foot depth — the stairs are built against it there; the rim's bulges above
     // overhang the steps, and ground under a real overhang is already excluded by terrain()
     const dBot = rim - y
@@ -316,7 +318,7 @@ function inIsland(x: number, y: number, z: number, pad: number) {
     const rim = rimY(L, a)
     if (y >= rim) {
       if (d <= L.radius(a) && y < heightAt(L, x, z) + pad) return true
-    } else if (y > rim - L.depth && d < wallRadius(L, a, rim - y) + pad) return true
+    } else if (y > rim - L.depth && d < wallRadius(L, a, rim - y) + pad && (d > L.radius(a) || y < heightAt(L, x, z) + pad)) return true
   }
   return false
 }

@@ -35,7 +35,7 @@ export const NPC_PLACEMENTS: NpcPlacement[] = [
   // A. Grand Mansion — Old Master inside the stone-paved private training courtyard, facing the pond & court
   { id: 'oldMaster', x: ml(5.0, 5.8)[0], z: ml(5.0, 5.8)[1], yMax: 2, yaw: -2.4, r: 0.36, build: buildOldMaster },
   // B. Samurai Training Island — Rogue Ninja in secluded side practice area, watching the yard
-  { id: 'rogueNinja', x: dl(-5.8, 6.2)[0], z: dl(-5.8, 6.2)[1], yMax: 4, yaw: 1.9, r: 0.34, build: buildRogueNinja },
+  { id: 'rogueNinja', x: dl(-5.6, 7.2)[0], z: dl(-5.6, 7.2)[1], yMax: 4, yaw: 1.9, r: 0.34, build: buildRogueNinja },
   // C. Original Residential Village — Friendly Resident right beside the main road & ikodate house
   { id: 'resident', x: vl(-3.6, 4.1)[0], z: vl(-3.6, 4.1)[1], yMax: 2, yaw: 2.6, r: 0.34, build: buildResident },
   // D. Great Tree Village — Playful Wanderer on the elevated Elder Heart Tree Tier-1 wooden deck
@@ -59,7 +59,7 @@ export const NPC_PLACEMENTS: NpcPlacement[] = [
     build: buildMountainKeeper,
   },
   // F. Traditional Hamlet — Elderly Caretaker tending her fenced vegetable garden
-  { id: 'caretaker', x: hl(-4.0, 5.9)[0], z: hl(-4.0, 5.9)[1], yMax: 0, yaw: -1.55, r: 0.32, build: buildCaretaker },
+  { id: 'caretaker', x: hl(-5.6, 7.8)[0], z: hl(-5.6, 7.8)[1], yMax: 0, yaw: -2.8, r: 0.32, build: buildCaretaker },
   // G. Natural Sanctuary — Wandering Musician playing shamisen beside the grand sakura & pond
   { id: 'musician', x: sl(-2.0, -4.4)[0], z: sl(-2.0, -4.4)[1], yMax: 2, yaw: 0.55, r: 0.34, build: buildMusician },
 ]
