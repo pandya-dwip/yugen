@@ -69,13 +69,13 @@ export function Grass() {
     const blades: Inst[] = []
     const c = new THREE.Color()
     for (const L of LEVELS) {
-      const n = { upper: 34000, lower: 9000, village: 36000 }[L.name]
+      const n = L.veg.grass
       const r = rng(L.seed * 3)
       for (const [x, z] of scatter(L, n, L.seed, (x, z) => isFree(L, x, z, 0.12))) {
         const clump = fbm2(x * 0.4 + 9, z * 0.4, 3) * 0.5 + 0.5
         const nearWater = Math.min(pondDist(L, x, z), distToPolyline(x, z, L.stream) / L.streamWidth)
         const h = 0.16 + clump * 0.3 + (nearWater < 1.8 ? 0.12 : 0) + r() * 0.1
-        c.setHSL(0.22 + clump * 0.06 + r() * 0.03, 0.5 + r() * 0.15, 0.36 + clump * 0.08 + r() * 0.05)
+        c.setHSL(0.22 + (L.veg.hue ?? 0) + clump * 0.06 + r() * 0.03, 0.5 + r() * 0.15, 0.36 + clump * 0.08 + r() * 0.05)
         blades.push({ x, y: heightAt(L, x, z) - 0.02, z, ry: r() * Math.PI * 2, s: 0.8 + r() * 0.6, sy: h, tilt: (r() - 0.5) * 0.4, color: c.clone() })
       }
     }
@@ -83,7 +83,7 @@ export function Grass() {
     const reeds: Inst[] = []
     for (const L of LEVELS) {
       const r = rng(L.seed * 7)
-      for (const [x, z] of scatter(L, { upper: 420, lower: 200, village: 700 }[L.name], L.seed + 1, (x, z) => {
+      for (const [x, z] of scatter(L, L.veg.reeds, L.seed + 1, (x, z) => {
         const w = Math.min(pondDist(L, x, z), distToPolyline(x, z, L.stream) / L.streamWidth)
         return w > 1.02 && w < 1.3 && isFree(L, x, z, 0.8)
       })) {
@@ -131,12 +131,13 @@ export function Flowers() {
     const items: Inst[] = []
     for (const L of LEVELS) {
       const r = rng(L.seed * 11)
-      for (const [x, z] of scatter(L, { upper: 1400, lower: 700, village: 1700 }[L.name], L.seed + 5, (x, z, rr) => {
+      for (const [x, z] of scatter(L, L.veg.flowers, L.seed + 5, (x, z, rr) => {
         const patch = fbm2(x * 0.5 + 2, z * 0.5, 2)
         return patch > 0.12 + rr() * 0.2 && isFree(L, x, z, 0.5)
       })) {
-        const patchHue = Math.floor((fbm2(x * 0.15, z * 0.15 + 4, 2) * 0.5 + 0.5) * palette.length) % palette.length
-        items.push({ x, y: heightAt(L, x, z), z, ry: r() * 6.3, s: 0.6 + r() * 0.7, color: palette[r() < 0.75 ? patchHue : Math.floor(r() * palette.length)] })
+        const pal = L.veg.palette ? L.veg.palette.map((h) => new THREE.Color(h)) : palette
+        const patchHue = Math.floor((fbm2(x * 0.15, z * 0.15 + 4, 2) * 0.5 + 0.5) * pal.length) % pal.length
+        items.push({ x, y: heightAt(L, x, z), z, ry: r() * 6.3, s: 0.6 + r() * 0.7, color: pal[r() < 0.75 ? patchHue : Math.floor(r() * pal.length)] })
       }
     }
     const mat = addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.1)
@@ -346,7 +347,7 @@ export function Bamboo() {
       for (let i = 0; i < n; i++) {
         const a = r() * 6.28, d = Math.sqrt(r()) * rad
         const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d
-        const s = L === lower ? 0.55 + r() * 0.2 : L.name === 'village' ? 0.6 + r() * 0.3 : 0.75 + r() * 0.4
+        const [b0, b1] = L.veg.bamboo ?? [0.75, 0.4], s = b0 + r() * b1
         items.push({ x, y: heightAt(L, x, z) - 0.05, z, ry: r() * 6.28, s: 0.9 + r() * 0.3, sy: s, tilt: (r() - 0.5) * 0.12 })
       }
     const mat = addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.012, 'max(position.y,0.0) * max(position.y,0.0)')
@@ -494,7 +495,7 @@ export function Undergrowth() {
     }
     // the hidden garden is the damp level: ferns and moss gather along its water
     for (const L of LEVELS) {
-      const damp = { upper: 80, lower: 170, village: 160 }[L.name]
+      const damp = L.veg.damp
       for (const [x, z] of scatter(L, damp, L.seed + 21, (x, z) => {
         const w = Math.min(pondDist(L, x, z), distToPolyline(x, z, L.stream) / L.streamWidth)
         return w > 1.15 && w < 2.2

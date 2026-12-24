@@ -28,7 +28,7 @@ export function TimeController() {
   return null
 }
 
-const WORLD_MID = new THREE.Vector3(10, -2, -3)
+const WORLD_MID = new THREE.Vector3(-5, -2, 2)
 
 /** Sun/moon key light with shadows, sky/ground hemisphere, fills — and every emissive in the scene. */
 export function LightingController() {
@@ -41,7 +41,7 @@ export function LightingController() {
   useFrame(() => {
     const { c, n, u } = env
     // the shadow frustum is centred between the sanctuary and the village terrace
-    key.current.position.copy(env.keyDir).multiplyScalar(45).add(WORLD_MID)
+    key.current.position.copy(env.keyDir).multiplyScalar(60).add(WORLD_MID)
     key.current.target.position.copy(WORLD_MID)
     key.current.target.updateMatrixWorld()
     key.current.color.copy(c.key)
@@ -71,12 +71,12 @@ export function LightingController() {
         shadow-bias={-0.0004}
         shadow-normalBias={0.03}
         shadow-radius={2.5}
-        shadow-camera-left={-32}
-        shadow-camera-right={32}
-        shadow-camera-top={32}
-        shadow-camera-bottom={-32}
+        shadow-camera-left={-50}
+        shadow-camera-right={50}
+        shadow-camera-top={50}
+        shadow-camera-bottom={-50}
         shadow-camera-near={5}
-        shadow-camera-far={100}
+        shadow-camera-far={140}
       />
     </>
   )

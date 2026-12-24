@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import type { CameraControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { animateSamurai, buildSamurai, RUN, updateSamuraiLook, WALK } from './samurai'
+import { LEVELS } from '../scene/world'
 import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
 import { cycleMode, explore, player, setLocked, type CamMode } from './store'
 
@@ -262,7 +263,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     }
     st.renderY = st.grounded ? st.renderY + (st.y - st.renderY) * k(22) : st.y
     // remember a safe spot to return to
-    if (st.grounded && !st.ground.deep && t - st.safeAt > 0.3 && !((st.ground.kind === 'upper' || st.ground.kind === 'lower' || st.ground.kind === 'village') && nearEdge(st.x, st.z, 0.9))) {
+    if (st.grounded && !st.ground.deep && t - st.safeAt > 0.3 && !(LEVELS.some((l) => l.name === st.ground.kind) && nearEdge(st.x, st.z, 0.9))) {
       st.safe.x = st.x
       st.safe.z = st.z
       st.safeAt = t

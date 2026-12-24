@@ -182,6 +182,7 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         let col = mix(grassC, grassA, Math.min(1, n * 1.6))
         col = mix(col, grassB, Math.max(0, n - 0.55) * 2.2)
         col = mix(col, dry, Math.max(0, n2 - 0.75) * 1.2)
+        if (L.veg.tint) col = col.map((v, i) => v * L.veg.tint![i])
         // pond & stream beds
         const pd = pondDist(L, x, z)
         const sd = distToPolyline(x, z, L.stream) / L.streamWidth

@@ -62,6 +62,7 @@ function make() {
     clothGreen: new THREE.MeshStandardMaterial({ color: '#41603d', roughness: 0.95, side: THREE.DoubleSide }),
     soil: new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 }),
     basinWater: new THREE.MeshStandardMaterial({ color: '#3f8a86', roughness: 0.1, metalness: 0.2 }),
+    gold: new THREE.MeshStandardMaterial({ color: '#d6a842', roughness: 0.3, metalness: 0.85 }),
     vend: new THREE.MeshStandardMaterial({ color: '#f4f1e8', emissive: '#fff2d6', emissiveIntensity: 0.3, roughness: 0.5 }),
     vertexFlat: patchRock(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), { mode: 'object', disp: 0.07, scale: 0.9, moss: 0.6 }),
   }

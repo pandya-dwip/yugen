@@ -11,6 +11,7 @@ import { SAKURA, SAKURA_POS } from '../scene/Sakura'
 import { TREE_KINDS, type TreeOpts } from '../scene/Vegetation'
 import { heightAt, LEVELS, lower, radialT, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
 import { villageBuild } from '../scene/village'
+import { districtsBuild } from '../scene/districts'
 
 export const CHAR_R = 0.3
 export const CHAR_H = 1.72
@@ -179,6 +180,7 @@ export function world() {
   const v = villageBuild()
   solids.push(...v.solids)
   surfs.push(...v.surfs)
+  for (const d of districtsBuild()) solids.push(...d.solids), surfs.push(...d.surfs)
   return (built = { solids, surfs })
 }
 
@@ -193,10 +195,12 @@ function terrain(L: Level, x: number, z: number) {
   const dx = x - L.cx, dz = z - L.cz, a = Math.atan2(dz, dx)
   if (Math.hypot(dx, dz) > L.radius(a) - 0.06) return null
   const h = heightAt(L, x, z)
-  if (L !== upper) {
-    // ground tucked under the upper island is inside its rock wall
-    const ua = Math.atan2(z, x)
-    if (Math.hypot(x, z) < wallRadius(upper, ua, Math.max(0.05, rimY(upper, ua) - (h + CHAR_H))) + 0.1) return null
+  // ground tucked under a higher island is inside its rock wall
+  for (const H of LEVELS) {
+    if (H.topY <= L.topY) continue
+    const hx = x - H.cx, hz = z - H.cz, ua = Math.atan2(hz, hx), d = Math.hypot(hx, hz)
+    if (d > H.radius(ua) + 1.5) continue
+    if (d < wallRadius(H, ua, Math.max(0.05, rimY(H, ua) - (h + CHAR_H))) + 0.1) return null
   }
   return h
 }

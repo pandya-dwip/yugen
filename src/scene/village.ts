@@ -6,20 +6,20 @@ import * as THREE from 'three'
 import { mergeGeometries, roofGeometry, taperedTube, type RoofOpts } from '../lib/geometry'
 import { rng } from '../lib/noise'
 import { mats } from './materials'
-import { heightAt, upper, VDIR, village, villageBlock, vl, vStairY, VSTAIRS, vYaw, wallRadius, type V2 } from './world'
+import { groundBlocks, heightAt, upper, VDIR, village, vl, vStairY, VSTAIRS, vYaw, wallRadius, type Level, type V2 } from './world'
 import type { Solid, Surf } from '../explore/collision'
 import type { TreeKind } from './placements'
 
 type Mat = THREE.Material
 type ToPx = (x: number, z: number) => [number, number]
 export type Paint = (g: CanvasRenderingContext2D, toPx: ToPx, s: number) => void
-interface WBox { x: number; z: number; hw: number; hd: number; c: number; s: number }
+export interface WBox { x: number; z: number; hw: number; hd: number; c: number; s: number }
 
-const BOX = new THREE.BoxGeometry(1, 1, 1)
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 10)
-const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6)
-const SPH = new THREE.SphereGeometry(1, 10, 7)
-const CONE = new THREE.ConeGeometry(1, 1, 6)
+export const BOX = new THREE.BoxGeometry(1, 1, 1)
+export const CYL = new THREE.CylinderGeometry(1, 1, 1, 10)
+export const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6)
+export const SPH = new THREE.SphereGeometry(1, 10, 7)
+export const CONE = new THREE.ConeGeometry(1, 1, 6)
 const WHEEL = new THREE.TorusGeometry(1, 0.08, 5, 16)
 
 function norm(g: THREE.BufferGeometry) {
@@ -29,12 +29,12 @@ function norm(g: THREE.BufferGeometry) {
   if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2))
   return n
 }
-const inBox = (b: WBox, x: number, z: number) => {
+export const inBox = (b: WBox, x: number, z: number) => {
   const dx = x - b.x, dz = z - b.z
   return Math.abs(dx * b.c + dz * b.s) < b.hw && Math.abs(-dx * b.s + dz * b.c) < b.hd
 }
 /** a box whose top slopes from hBack (z = −d/2) to hFront (z = +d/2), bottom at 0 */
-function wedge(w: number, d: number, hFront: number, hBack: number) {
+export function wedge(w: number, d: number, hFront: number, hBack: number) {
   const g = BOX.clone().translate(0, 0.5, 0)
   const p = g.attributes.position as THREE.BufferAttribute
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.5) p.setY(i, hBack + (hFront - hBack) * (p.getZ(i) + 0.5))
@@ -43,7 +43,7 @@ function wedge(w: number, d: number, hFront: number, hBack: number) {
   return g
 }
 /** quad p0 p1 p2 p3 (counter-clockwise seen from the front), one uv per corner */
-function quad(p: number[][], uv: number[][]) {
+export function quad(p: number[][], uv: number[][]) {
   const g = new THREE.BufferGeometry()
   const [a, b, c, d] = p, [ua, ub, uc, ud] = uv
   g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3))
@@ -53,7 +53,8 @@ function quad(p: number[][], uv: number[][]) {
 }
 
 // ---------- the builder ----------
-class Kit {
+export class Kit {
+  constructor(public L: Level = village) {}
   parts = new Map<Mat, THREE.BufferGeometry[]>()
   solids: Solid[] = []
   surfs: Surf[] = []
@@ -93,7 +94,7 @@ class Kit {
     return [p.x, p.z]
   }
   /** local ground height at local (x, z) */
-  gy(x: number, z: number) { return heightAt(village, ...this.w(x, z)) - this.oy }
+  gy(x: number, z: number) { return heightAt(this.L, ...this.w(x, z)) - this.oy }
   wb(x: number, z: number, hw: number, hd: number, ry = 0): WBox {
     const [wx, wz] = this.w(x, z), r = this.ry + ry
     return { x: wx, z: wz, hw, hd, c: Math.cos(-r), s: Math.sin(-r) }
@@ -219,7 +220,7 @@ const roofOf = (o: RoofOpts) => {
   return roofCache.get(k)!
 }
 /** Japanese hip roof (shared generator with the sanctuary house) + rafters, fascia, hips and ridge tiles */
-function hipRoof(k: Kit, o: RoofOpts, x: number, y: number, z: number, tiles: Mat, ridge = true) {
+export function hipRoof(k: Kit, o: RoofOpts, x: number, y: number, z: number, tiles: Mat, ridge = true) {
   const M = mats(), r = roofOf(o)
   k.add(tiles, r.surface, x, y, z)
   k.add(M.rafter, r.surface, x, y - 0.09, z, 0, 0.995, 1, 0.995)
@@ -232,7 +233,7 @@ function hipRoof(k: Kit, o: RoofOpts, x: number, y: number, z: number, tiles: Ma
   return r
 }
 /** gable (kirizuma) roof: ridge along local x, `h` above the wall plate at y */
-function gableRoof(k: Kit, tiles: Mat, x: number, y: number, z: number, len: number, depth: number, h: number, over = 0.45, side = 0.35, gableMat?: Mat) {
+export function gableRoof(k: Kit, tiles: Mat, x: number, y: number, z: number, len: number, depth: number, h: number, over = 0.45, side = 0.35, gableMat?: Mat) {
   const M = mats(), hd = depth / 2, run = hd + over, drop = (run * h) / hd, X = len / 2 + side
   const slope = Math.hypot(run, drop), tile = tiles === M.roof ? 0.75 : 1.2
   for (const s of [1, -1]) {
@@ -254,7 +255,7 @@ function gableRoof(k: Kit, tiles: Mat, x: number, y: number, z: number, len: num
   }
 }
 /** framed window pane on a wall whose outward normal is local +z (pane centre x, bottom y) */
-function windowPane(k: Kit, pane: Mat, x: number, y: number, w: number, h: number, frame: Mat = mats().woodDark, z = 0.02, bars = 0) {
+export function windowPane(k: Kit, pane: Mat, x: number, y: number, w: number, h: number, frame: Mat = mats().woodDark, z = 0.02, bars = 0) {
   k.box(pane, x, y, z, w, h, 0.05)
   k.box(frame, x, y - 0.05, z + 0.02, w + 0.14, 0.06, 0.09)
   k.box(frame, x, y + h, z + 0.02, w + 0.14, 0.06, 0.09)
@@ -262,22 +263,22 @@ function windowPane(k: Kit, pane: Mat, x: number, y: number, w: number, h: numbe
   for (let i = 1; i <= bars; i++) k.box(frame, x - w / 2 + (w * i) / (bars + 1), y, z + 0.03, 0.035, h, 0.05)
 }
 /** wooden lattice (koshi) door or window over glowing shoji */
-function koshi(k: Kit, x: number, y: number, w: number, h: number, z = 0.02) {
+export function koshi(k: Kit, x: number, y: number, w: number, h: number, z = 0.02) {
   const M = mats()
   k.box(M.shoji, x, y, z, w, h, 0.04)
   for (let i = 0; i <= Math.round(w / 0.09); i++) k.box(M.woodDark, x - w / 2 + (i * w) / Math.round(w / 0.09), y, z + 0.04, 0.028, h, 0.04)
   k.box(M.woodDark, x, y - 0.04, z + 0.04, w + 0.1, 0.06, 0.08)
   k.box(M.woodDark, x, y + h, z + 0.04, w + 0.1, 0.06, 0.08)
 }
-function noren(k: Kit, mat: Mat, x: number, y: number, w: number, z = 0.08) {
+export function noren(k: Kit, mat: Mat, x: number, y: number, w: number, z = 0.08) {
   const n = 3
   for (let i = 0; i < n; i++) k.box(mat, x - w / 2 + (w / n) * (i + 0.5), y - 0.55, z, w / n - 0.03, 0.55, 0.012)
   k.bar(mats().woodDark, x - w / 2 - 0.05, z, x + w / 2 + 0.05, z, y + 0.02, 0.02)
 }
 
 // ---------- garden pieces (ground-following; all in the current local frame) ----------
-type FenceStyle = 'wood' | 'bamboo' | 'hedge' | 'wall' | 'block' | 'slat'
-function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed = 1) {
+export type FenceStyle = 'wood' | 'bamboo' | 'hedge' | 'wall' | 'block' | 'slat'
+export function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed = 1) {
   const M = mats(), r = rng(seed)
   const H = { wood: 0.85, bamboo: 0.9, hedge: 0.75, wall: 1.05, block: 1.0, slat: 1.0 }[style]
   for (let i = 0; i < pts.length - 1; i++) {
@@ -322,7 +323,7 @@ function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed = 1) {
   }
 }
 /** roofed wooden gate (kabuki-mon) spanning local x ∈ [x − w/2, x + w/2] at z */
-function gate(k: Kit, x: number, z: number, w: number, roofed = true) {
+export function gate(k: Kit, x: number, z: number, w: number, roofed = true) {
   const M = mats(), y = Math.min(k.gy(x - w / 2, z), k.gy(x + w / 2, z)) - 0.05
   for (const s of [-1, 1]) {
     k.box(M.woodDark, x + s * w / 2, y - 0.2, z, 0.16, 2.25, 0.16)
@@ -336,7 +337,7 @@ function gate(k: Kit, x: number, z: number, w: number, roofed = true) {
     k.pop()
   } else k.box(M.woodDark, x, y + 2.05, z, w + 0.6, 0.1, 0.18)
 }
-function kasuga(k: Kit, x: number, z: number, s = 0.7) {
+export function kasuga(k: Kit, x: number, z: number, s = 0.7) {
   const M = mats(), y = k.gy(x, z) - 0.03
   k.cyl(M.stone, x, y, z, 0.31 * s, 0.16 * s, true)
   k.cyl(M.stone, x, y + 0.16 * s, z, 0.23 * s, 0.12 * s, true)
@@ -350,7 +351,7 @@ function kasuga(k: Kit, x: number, z: number, s = 0.7) {
   k.solidCirc(x, z, 0.33 * s, y - 0.3, y + 2.2 * s)
   k.clearBox(x, z, 0.3 * s, 0.3 * s)
 }
-function okiDoro(k: Kit, x: number, z: number, s = 1) {
+export function okiDoro(k: Kit, x: number, z: number, s = 1) {
   const M = mats(), y = k.gy(x, z) - 0.02
   k.box(M.stoneMoss, x, y, z, 0.34 * s, 0.1 * s, 0.34 * s)
   k.box(M.paper, x, y + 0.1 * s, z, 0.2 * s, 0.22 * s, 0.2 * s)
@@ -359,7 +360,7 @@ function okiDoro(k: Kit, x: number, z: number, s = 1) {
   k.glow(x, y + 0.22 * s, z, 0.8 * s)
   k.solidCirc(x, z, 0.22 * s, y - 0.3, y + 0.55 * s)
 }
-function bench(k: Kit, x: number, z: number, ry: number, len = 1.3, stone = false) {
+export function bench(k: Kit, x: number, z: number, ry: number, len = 1.3, stone = false) {
   const M = mats(), y = k.gy(x, z) - 0.02
   k.push(x, 0, z, ry)
   if (stone) {
@@ -372,7 +373,7 @@ function bench(k: Kit, x: number, z: number, ry: number, len = 1.3, stone = fals
   k.solidBox(0, 0, len / 2, 0.22, y - 0.3, y + 0.5, 0, false)
   k.pop()
 }
-function tsukubai(k: Kit, x: number, z: number, ry = 0) {
+export function tsukubai(k: Kit, x: number, z: number, ry = 0) {
   const M = mats(), y = k.gy(x, z) - 0.03
   k.push(x, 0, z, ry)
   k.cyl(M.stoneMoss, 0, y, 0, 0.32, 0.36, true)
@@ -383,7 +384,7 @@ function tsukubai(k: Kit, x: number, z: number, ry = 0) {
   k.solidCirc(0, 0, 0.36, y - 0.3, y + 0.5)
   k.pop()
 }
-function well(k: Kit, x: number, z: number) {
+export function well(k: Kit, x: number, z: number) {
   const M = mats(), y = k.gy(x, z) - 0.03
   k.cyl(M.stoneMoss, x, y, z, 0.48, 0.62, true)
   k.cyl(M.dark, x, y + 0.62, z, 0.36, 0.01)
@@ -394,7 +395,7 @@ function well(k: Kit, x: number, z: number) {
   k.cyl(M.rope, x, y + 0.82, z, 0.008, 0.72)
   k.solidCirc(x, z, 0.52, y - 0.3, y + 1.8)
 }
-function planter(k: Kit, x: number, z: number, w: number, d: number, ry = 0) {
+export function planter(k: Kit, x: number, z: number, w: number, d: number, ry = 0) {
   const M = mats(), y = k.gy(x, z) - 0.03
   k.push(x, 0, z, ry)
   k.box(M.concrete, 0, y, 0, w, 0.45, d)
@@ -423,7 +424,7 @@ function laundry(k: Kit, x: number, y: number, z: number, len: number, seed: num
     k.box(cloths[Math.floor(r() * cloths.length)], x - len / 2 + 0.25 + i * 0.4, y - h, z, 0.3 + r() * 0.08, h, 0.01)
   }
 }
-function woodpile(k: Kit, x: number, z: number, ry = 0) {
+export function woodpile(k: Kit, x: number, z: number, ry = 0) {
   const M = mats(), y = k.gy(x, z)
   k.push(x, y, z, ry)
   for (let i = 0; i < 12; i++) k.add(M.woodWarm, CYL6, ((i % 4) - 1.5) * 0.15, 0.08 + Math.floor(i / 4) * 0.14, 0, 0, 0.07, 0.75, 0.07, Math.PI / 2)
@@ -801,7 +802,7 @@ export const VGROVES: [number, number, number, number][] = [
 ]
 
 // ---------- bridges ----------
-export interface VBridge { kind: 'long' | 'foot' | 'red' | 'slab'; a: V2; b: V2; arch: number; hw: number }
+export interface VBridge { kind: 'long' | 'foot' | 'red' | 'slab'; a: V2; b: V2; arch: number; hw: number; L?: Level }
 export const VBRIDGES: VBridge[] = [
   { kind: 'foot', a: vl(-7.95, -0.2), b: vl(-7.65, -4.7), arch: 0.28, hw: 0.55 },
   { kind: 'long', a: vl(-0.9, 3.0), b: vl(0.1, -5.3), arch: 0.5, hw: 0.75 },
@@ -809,10 +810,10 @@ export const VBRIDGES: VBridge[] = [
   { kind: 'slab', a: vl(11.55, 1.9), b: vl(11.95, -3.4), arch: 0.14, hw: 0.5 },
 ]
 export const deckY = (b: VBridge, t: number) => {
-  const ya = heightAt(village, ...b.a), yb = heightAt(village, ...b.b)
+  const L = b.L ?? village, ya = heightAt(L, ...b.a), yb = heightAt(L, ...b.b)
   return ya + (yb - ya) * t + Math.sin(t * Math.PI) * b.arch + 0.08
 }
-function bridge(k: Kit, b: VBridge) {
+export function bridge(k: Kit, b: VBridge) {
   const M = mats(), dx = b.b[0] - b.a[0], dz = b.b[1] - b.a[1], len = Math.hypot(dx, dz)
   k.at((b.a[0] + b.b[0]) / 2, 0, (b.a[1] + b.b[1]) / 2, -Math.atan2(dz, dx))
   // local x runs a → b; deck height along it
@@ -849,7 +850,7 @@ function bridge(k: Kit, b: VBridge) {
     const piles = b.kind === 'long' ? [0.22, 0.4, 0.6, 0.78] : [0.3, 0.7]
     for (const t of piles) for (const s of [-1, 1]) {
       const [wx, wz] = k.w(X(t), s * (b.hw - 0.12))
-      const gy = heightAt(village, wx, wz)
+      const gy = heightAt(b.L ?? village, wx, wz)
       k.cyl(M.woodDark, X(t), gy - 0.3, s * (b.hw - 0.12), 0.08, Y(t) - gy + 0.2, true)
     }
     if (b.kind === 'long') for (const t of [0.01, 0.99]) k.glow(X(t), Y(t) + 0.9, 0, 0.7)
@@ -863,7 +864,7 @@ function bridge(k: Kit, b: VBridge) {
       k.solidSeg(X(0.07), s * (b.hw - 0.06), X(0.93), s * (b.hw - 0.06), 0.08, Y(0.5) - 2, Y(0.5) + 0.25) // low curbs: step on at the ends
     }
     for (let i = 1; i < N; i++) {
-      const t = i / N, [wx, wz] = k.w(X(t), 0), gy = heightAt(village, wx, wz)
+      const t = i / N, [wx, wz] = k.w(X(t), 0), gy = heightAt(b.L ?? village, wx, wz)
       k.box(M.stone, X(t), gy - 0.3, 0, 0.5, Y(t) - gy + 0.1, b.hw * 1.8)
     }
   }
@@ -1024,7 +1025,7 @@ function build() {
   }
 }
 
-villageBlock.fn = (x, z) => villageBuild().clear.some((b) => inBox(b, x, z))
+groundBlocks.push({ L: village, fn: (x, z) => villageBuild().clear.some((b) => inBox(b, x, z)) })
 export const inVillageBed = (b: WBox, x: number, z: number) => inBox(b, x, z)
 
 // ---------- water: the river's fall off the far rim, and the cascade from the sanctuary cliff ----------

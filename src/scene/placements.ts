@@ -1,7 +1,8 @@
 // Hand-placed props shared by their components and by the baked ground ambient occlusion.
 import { rng } from '../lib/noise'
-import { distToPolyline, heightAt, isFree, lower, pondDist, upper, village, type Level } from './world'
+import { distToPolyline, heightAt, isFree, LEVELS, lower, pondDist, upper, village, type Level } from './world'
 import { VGROVES, VSHRUBS, VTREES } from './village'
+import { DGROVES, DROCKS, DSHRUBS, DTREES } from './districts'
 
 export const SAKURA_XZ: [number, number] = [4.6, -2.2]
 
@@ -36,6 +37,7 @@ export const TREES: { kind: TreeKind; L: Level; x: number; z: number; rot?: numb
   { kind: 'green', L: upper, x: -8.4, z: -2.4 },
   { kind: 'mapleSmall', L: lower, x: -3.6, z: 13.0 },
   ...VTREES.map((t) => ({ ...t, L: village })),
+  ...DTREES,
 ]
 
 export const SHRUBS: [Level, number, number, number][] = [
@@ -44,6 +46,7 @@ export const SHRUBS: [Level, number, number, number][] = [
   [upper, 3.0, -4.3, 0.5], [upper, 6.8, 3.6, 0.45], [upper, -2.2, 6.8, 0.5], [upper, 8.6, 5.4, 0.4],
   [lower, -2.8, 16.4, 0.45], [lower, 0.4, 16.6, 0.4], [lower, 1.2, 10.0, 0.45], [lower, 6.2, 11.2, 0.4],
   ...VSHRUBS.map(([x, z, s]): [Level, number, number, number] => [village, x, z, s]),
+  ...DSHRUBS,
 ]
 
 export const GROVES: [Level, number, number, number, number][] = [
@@ -51,6 +54,7 @@ export const GROVES: [Level, number, number, number, number][] = [
   [upper, 7.4, -3.4, 1.0, 9],
   [lower, -4.0, 11.0, 0.8, 7],
   ...VGROVES.map(([x, z, r, n]): [Level, number, number, number, number] => [village, x, z, r, n]),
+  ...DGROVES,
 ]
 
 export interface RockSpot { L: Level; x: number; z: number; s: number; sy?: number; dy?: number; ry?: number }
@@ -60,8 +64,8 @@ export function rockSpots() {
   const r = rng(19)
   const out: RockSpot[] = []
   // pond rims
-  for (const L of [upper, lower, village]) {
-    const n = L === upper ? 14 : L === lower ? 10 : 16
+  for (const L of LEVELS) {
+    const n = L === upper ? 14 : L === lower ? 10 : L === village ? 16 : Math.round(L.pond.r * 5)
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + r() * 0.3
       const rad = L.pond.r * (1.05 + r() * 0.12)
@@ -69,6 +73,7 @@ export function rockSpots() {
       if (L === upper && Math.abs(a - 1.35) < 0.4) continue // stream outlet
       if (L === lower && (Math.abs(a - 0.45) < 0.45 || Math.abs(a + 1.6) < 0.5)) continue // outlet & waterfall
       if (L === village && (distToPolyline(x, z, L.stream.slice(2, 4)) < 1.7 || distToPolyline(x, z, L.stream.slice(4, 6)) < 1.7 || !isFree(L, x, z, 0))) continue // river in/out, bridge, pier
+      if (L !== upper && L !== lower && L !== village && (distToPolyline(x, z, L.stream) < L.streamWidth + 0.5 || !isFree(L, x, z, 0))) continue
       out.push({ L, x, z, s: 0.25 + r() * 0.35, sy: 0.6 + r() * 0.4 })
     }
   }
@@ -86,10 +91,11 @@ export function rockSpots() {
     if (pondDist(village, x, z) < 1.25 || !isFree(village, x, z, 0)) continue
     out.push({ L: village, x, z, s: 0.18 + r() * 0.3, sy: 0.55 + r() * 0.4 })
   }
+  out.push(...DROCKS)
   // accent boulders near the rim and random scatter
-  for (const L of [upper, lower, village]) {
+  for (const L of LEVELS) {
     let n = 0
-    for (let k = 0; k < 600 && n < (L === upper ? 26 : L === lower ? 14 : 24); k++) {
+    for (let k = 0; k < 600 && n < (L === upper ? 26 : L === lower ? 14 : L === village ? 24 : Math.round(L.span * 1.1)); k++) {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * L.radius(a)
       const x = L.cx + Math.cos(a) * d, z = L.cz + Math.sin(a) * d
       if (!isFree(L, x, z, 0.6) || pondDist(L, x, z) < 1.4) continue

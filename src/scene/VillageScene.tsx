@@ -9,17 +9,24 @@ import { puffTexture } from '../lib/textures'
 import { addWind } from '../lib/wind'
 import { env } from '../env/environment'
 import { flowerGeometry } from './Vegetation'
-import { heightAt, village } from './world'
-import { inVillageBed, villageBuild } from './village'
+import { heightAt, village, type Level } from './world'
+import { inVillageBed, villageBuild, type WBox } from './village'
+import { districtsBuild } from './districts'
 
+/** the village and every district island: merged meshes, lantern glows, flower beds */
 export function Village() {
-  const v = villageBuild()
+  const builds = [villageBuild(), ...districtsBuild()]
+  const glows = useMemo(() => {
+    const all = builds.flatMap((b) => [...b.glows])
+    return new Float32Array(all)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <group>
-      {v.meshes.map(({ mat, geo }, i) => (
-        <mesh key={i} geometry={geo} material={mat} castShadow receiveShadow />
-      ))}
-      <Glows data={v.glows} />
+      {builds.map((b, j) =>
+        b.meshes.map(({ mat, geo }, i) => <mesh key={j * 100 + i} geometry={geo} material={mat} castShadow receiveShadow />),
+      )}
+      <Glows data={glows} />
       <Beds />
     </group>
   )
@@ -49,13 +56,17 @@ function Beds() {
     const r = rng(808)
     const palettes = [['#f4a3bd', '#fffaf0'], ['#ffd75e', '#ff8f6b'], ['#b9a3f0', '#9fd3ff'], ['#ff8f6b', '#fffaf0']].map((p) => p.map((h) => new THREE.Color(h)))
     const items: { x: number; y: number; z: number; ry: number; s: number; c: THREE.Color }[] = []
-    villageBuild().beds.forEach((b, bi) => {
+    const beds: [WBox, Level][] = [
+      ...villageBuild().beds.map((b): [WBox, Level] => [b, village]),
+      ...districtsBuild().flatMap((d) => d.beds.map((b): [WBox, Level] => [b, d.L ?? village])),
+    ]
+    beds.forEach(([b, L], bi) => {
       const pal = palettes[bi % palettes.length], n = Math.round(b.hw * b.hd * 4 * 55)
       const R = Math.hypot(b.hw, b.hd)
       for (let k = 0, tries = 0; k < n && tries < n * 6; tries++) {
         const x = b.x + (r() * 2 - 1) * R, z = b.z + (r() * 2 - 1) * R
         if (!inVillageBed(b, x, z)) continue
-        items.push({ x, y: heightAt(village, x, z), z, ry: r() * 6.3, s: 0.7 + r() * 0.6, c: pal[r() < 0.7 ? 0 : 1] })
+        items.push({ x, y: heightAt(L, x, z), z, ry: r() * 6.3, s: 0.7 + r() * 0.6, c: pal[r() < 0.7 ? 0 : 1] })
         k++
       }
     })

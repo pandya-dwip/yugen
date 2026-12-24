@@ -7,7 +7,7 @@ import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { LEVELS, lower, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { hamlet, LEVELS, lower, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -121,14 +121,14 @@ function surfaceGeometry(L: Level, y: number) {
     prevRing = ring
   })
   // stream ribbon (left / centre / right) with flow along its tangent
-  const pts = L.stream
+  const pts = L.stream.length >= 2 ? L.stream : []
   const dense: V2[] = []
   for (let i = 0; i < pts.length - 1; i++)
     for (let k = 0; k < 10; k++) {
       const t = k / 10
       dense.push([pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t])
     }
-  dense.push(pts[pts.length - 1])
+  if (pts.length) dense.push(pts[pts.length - 1])
   const w = L.streamWidth * 1.15
   let prev = -1
   for (let i = 0; i < dense.length; i++) {
@@ -396,6 +396,14 @@ export function Water() {
       <Mist x={RIVER_FALL.start[0] + RIVER_FALL.dir[0] * 3.4} y={WATER_Y_VILLAGE - 16} z={RIVER_FALL.start[2] + RIVER_FALL.dir[1] * 3.4} count={26} spread={2.4} />
       <Fall start={CASCADE.start} dir={CASCADE.dir} speed={0.9} time={Math.sqrt((2 * (CASCADE.start[1] - WATER_Y_VILLAGE)) / 9.8)} w0={0.45} w1={0.7} />
       <Splash x={CASCADE.start[0] + CASCADE.dir[0] * 0.55} y={WATER_Y_VILLAGE} z={CASCADE.start[2] + CASCADE.dir[1] * 0.55} r={0.8} />
+      {/* the spring crag's fall into the sanctuary pond; the sanctuary and hamlet streams spilling off their rims */}
+      <Fall start={SPRING_FALL.start} dir={SPRING_FALL.dir} speed={SPRING_FALL.speed} time={SPRING_FALL.time} w0={0.42} w1={0.7} />
+      <Splash x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} r={0.9} />
+      <Mist x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} count={30} />
+      {[sanctuary, hamlet].map((L) => {
+        const e = L.stream[L.stream.length - 1], m = L.stream[L.stream.length - 2], d = Math.hypot(e[0] - m[0], e[1] - m[1])
+        return <Fall key={L.name} start={[e[0], waterY(L), e[1]]} dir={[(e[0] - m[0]) / d, (e[1] - m[1]) / d]} speed={1.2} time={2.0} w0={L.streamWidth * 0.9} w1={L.streamWidth * 1.5} fade={1} rate={3.2} />
+      })}
     </group>
   )
 }

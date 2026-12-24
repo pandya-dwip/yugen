@@ -13,7 +13,7 @@ import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
 import { Village } from './VillageScene'
 
-export const HOME = { pos: [25, 9, 36] as const, target: [0.8, -3.6, 4.5] as const }
+export const HOME = { pos: [38, 40, 66] as const, target: [-6, -4, 4] as const }
 
 export function Scene({ controls }: { controls: RefObject<CameraControls | null> }) {
   return (
@@ -26,7 +26,7 @@ export function Scene({ controls }: { controls: RefObject<CameraControls | null>
         ref={controls}
         makeDefault
         minDistance={7}
-        maxDistance={75}
+        maxDistance={120}
         minPolarAngle={0.12}
         maxPolarAngle={Math.PI * 0.62}
         smoothTime={0.35}

@@ -3,6 +3,7 @@ import { rng } from '../lib/noise'
 import { aoSpots } from './placements'
 import { lower, upper, village, type Level } from './world'
 import { villageBuild } from './village'
+import { districtOf } from './districts'
 
 type ToPx = (x: number, z: number) => [number, number]
 
@@ -109,4 +110,10 @@ export function paintVillageExtras(g: CanvasRenderingContext2D, toPx: ToPx, s: n
   paintAO(g, toPx, s, village)
   // yards, forecourts, stepping stones and building skirts recorded by the village builder
   for (const p of villageBuild().paints) p(g, toPx, s)
+}
+
+/** a district island: baked AO plus the yards, gravel and paving its builder recorded */
+export const paintDistrictExtras = (L: Level) => (g: CanvasRenderingContext2D, toPx: ToPx, s: number) => {
+  paintAO(g, toPx, s, L)
+  for (const p of districtOf(L)?.paints ?? []) p(g, toPx, s)
 }

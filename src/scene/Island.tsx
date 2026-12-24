@@ -9,22 +9,23 @@ import { addWind } from '../lib/wind'
 import { patchRock } from '../lib/rockShader'
 import { injectFog } from '../env/heightFog'
 import { rockDetail } from '../lib/textures'
-import { bodyRadius, heightAt, LEVELS, lower, radialT, rockOffset, upper, village, type Level } from './world'
-import { paintUpperExtras, paintLowerExtras, paintVillageExtras } from './groundExtras'
+import { bodyRadius, heightAt, LEVELS, lower, radialT, rockOffset, sanctuary, upper, village, type Level } from './world'
+import { paintDistrictExtras, paintUpperExtras, paintLowerExtras, paintVillageExtras } from './groundExtras'
 import { VILLAGE_RIVER_ANGLE } from './village'
 
-export const BOUNDS: Record<Level['name'], GroundBounds> = {
+const FIXED: Partial<Record<Level['name'], GroundBounds>> = {
   upper: { minX: -12.5, minZ: -12.5, size: 25 },
   lower: { minX: -5.5, minZ: 4, size: 15 },
   village: { minX: village.cx - 18, minZ: village.cz - 18, size: 36 },
 }
-const PAINT = { upper: paintUpperExtras, lower: paintLowerExtras, village: paintVillageExtras }
+export const boundsOf = (L: Level): GroundBounds => FIXED[L.name] ?? { minX: L.cx - L.span, minZ: L.cz - L.span, size: L.span * 2 }
+const paintOf = (L: Level) => ({ upper: paintUpperExtras, lower: paintLowerExtras, village: paintVillageExtras } as Partial<Record<Level['name'], Parameters<typeof groundTexture>[2]>>)[L.name] ?? paintDistrictExtras(L)
 
 const TAU = Math.PI * 2
 
 function topGeometry(L: Level, B: GroundBounds) {
-  const big = L.name === 'village'
-  const NR = big ? 96 : 60, NS = big ? 340 : 200, LIP = 2
+  const big = L.span > 14
+  const NR = big ? 96 : L.span > 9 ? 72 : 40, NS = big ? 340 : L.span > 9 ? 240 : 140, LIP = 2
   const pos: number[] = [], uv: number[] = [], idx: number[] = []
   for (let i = 0; i <= NR + LIP; i++) {
     for (let j = 0; j <= NS; j++) {
@@ -148,6 +149,10 @@ function rootsGeometry() {
   const skipV = (a: number) => Math.abs(a - VILLAGE_RIVER_ANGLE) < 0.1 || radialT(upper, village.cx + Math.cos(a) * village.radius(a), village.cz + Math.sin(a) * village.radius(a)) < 1.15
   add(village, 70, 0.3, 2.0, 1.0, 3.8, skipV)
   add(village, 24, 4, 8, 1.4, 3.2, skipV)
+  for (const L of LEVELS.slice(3)) {
+    add(L, Math.round(L.span * 3.2), 0.3, 2.0, 1.0, 3.6)
+    add(L, Math.round(L.span * 1.1), L.depth * 0.3, L.depth * 0.65, 1.2, 3.0)
+  }
   return mergeGeometries(parts)!
 }
 
@@ -158,7 +163,7 @@ function vinesGeometry() {
   const leaf = new THREE.PlaneGeometry(0.11, 0.075)
   const wf = Math.atan2(10, 2.75)
   for (const L of LEVELS) {
-    const n = { upper: 110, lower: 60, village: 150 }[L.name]
+    const n = L.veg.vines ?? 100
     for (let i = 0; i < n; i++) {
       const a = r() * TAU
       if (L.name === 'upper' && Math.abs(a - wf) < 0.14) continue
@@ -210,8 +215,8 @@ function groundMaterial(map: THREE.Texture) {
 export function Island() {
   const data = useMemo(() => {
     const tops = LEVELS.map((L) => ({
-      geo: topGeometry(L, BOUNDS[L.name]),
-      map: groundTexture(L, BOUNDS[L.name], PAINT[L.name]),
+      geo: topGeometry(L, boundsOf(L)),
+      map: groundTexture(L, boundsOf(L), paintOf(L)),
     }))
     const bodies = LEVELS.map(bodyGeometry)
     return { tops, bodies, roots: rootsGeometry(), vines: vinesGeometry() }
@@ -248,12 +253,14 @@ function FloatingShards() {
   const ref = useRef<THREE.InstancedMesh>(null!)
   const { geo, items } = useMemo(() => {
     const r = rng(5)
-    const items = Array.from({ length: 9 }, (_, i) => {
-      let a = (i / 9) * TAU + r() * 0.5
-      const dist = 15.5 + r() * 7
-      // keep clear of the village terrace and its rock body
-      while (radialT(village, Math.cos(a) * dist, Math.sin(a) * dist) < 1.35) a += 0.35
-      return { a, dist, y: -4 - r() * 9, s: 0.22 + r() * 0.5, ph: r() * TAU, spin: r() * TAU }
+    // drifting between the islands (kept clear of every rock body); a cluster haunts the scenic sanctuary
+    const clear = (x: number, z: number) => LEVELS.every((L) => radialT(L, x, z) > 1.35)
+    const items = Array.from({ length: 16 }, (_, i) => {
+      const around = i >= 9, cx = around ? sanctuary.cx : 0, cz = around ? sanctuary.cz : 0
+      let a = (i / (around ? 7 : 9)) * TAU + r() * 0.5
+      const dist = around ? 14 + r() * 4 : 15.5 + r() * 7
+      for (let k = 0; k < 18 && !clear(cx + Math.cos(a) * dist, cz + Math.sin(a) * dist); k++) a += 0.35
+      return { cx, cz, a, dist, y: around ? -1 - r() * 6 : -4 - r() * 9, s: 0.22 + r() * 0.5, ph: r() * TAU, spin: r() * TAU }
     })
     const g = rockGeometry(12, 1, 0.75)
     g.scale(1, 1.4, 1)
@@ -273,7 +280,7 @@ function FloatingShards() {
       e.set(0, it.spin + t * 0.03, 0)
       q.setFromEuler(e)
       m.compose(
-        new THREE.Vector3(Math.cos(it.a) * it.dist, it.y + Math.sin(t * 0.4 + it.ph) * 0.35, Math.sin(it.a) * it.dist),
+        new THREE.Vector3(it.cx + Math.cos(it.a) * it.dist, it.y + Math.sin(t * 0.4 + it.ph) * 0.35, it.cz + Math.sin(it.a) * it.dist),
         q,
         new THREE.Vector3(it.s, it.s, it.s),
       )
