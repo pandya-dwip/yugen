@@ -914,14 +914,14 @@ export const DTREES = [
   tree(DP, 'blossom', 7.6, 4.6, 0.9), tree(DP, 'blossom', -7.4, -6.4, 0.85), tree(DP, 'blossom', -1.6, 8.6, 0.8),
   tree(DP, 'pine', 9.0, -1.4, 0.9), tree(DP, 'pine2', -8.2, -5.2, 0.9),
   // hamlet: fruit-tree greens, maples, a pine on the point
-  tree(HP, 'green', 8.4, 0.8, 0.85), tree(HP, 'maple', -1.8, 2.8, 0.8), tree(HP, 'mapleSmall', 4.6, 6.3, 0.75),
-  tree(HP, 'blossom', -7.0, 5.6, 0.75), tree(HP, 'green', 0.2, -5.2, 0.7), tree(HP, 'maple2', -8.4, -3.6, 0.75),
+  tree(HP, 'green', 8.4, 0.8, 0.85), tree(HP, 'maple', -2.9, 2.3, 0.8), tree(HP, 'mapleSmall', 4.6, 6.3, 0.75),
+  tree(HP, 'blossom', -3.7, 5.6, 0.75), tree(HP, 'green', 0.2, -5.2, 0.7), tree(HP, 'maple2', -7.1, -0.2, 0.75),
   // sanctuary: the grand sakura, pine forest, maples
   tree(SP, 'blossom', -4.6, -4.3, 1.9, 0.6), tree(SP, 'pine', -7.6, -3.3, 1.0), tree(SP, 'pine2', -0.4, -7.0, 0.95),
-  tree(SP, 'pine', 7.2, 2.9, 0.9), tree(SP, 'pine2', 1.6, 7.4, 0.85), tree(SP, 'maple', 5.8, -3.6, 0.85), tree(SP, 'maple2', -2.4, 6.6, 0.9),
+  tree(SP, 'pine', 7.2, 2.9, 0.9), tree(SP, 'pine2', 1.6, 7.4, 0.85), tree(SP, 'maple', 5.8, -3.6, 0.85), tree(SP, 'maple2', -1.5, 6.6, 0.9),
   tree(SP, 'pine', -9.0, 2.6, 0.85), tree(SP, 'blossom', 6.6, -0.8, 0.75),
   // spring crag: two old pines
-  tree(RP, 'pine2', -1.7, 1.7, 0.75), tree(RP, 'pine', 1.4, 1.9, 0.6),
+  tree(RP, 'pine2', -1.7, 1.7, 0.75), tree(RP, 'pine', 2.1, 0.6, 0.6),
 ]
 const shrub = ([L, f]: Pl, x: number, z: number, s: number): [Level, number, number, number] => [L, ...f(x, z), s]
 export const DSHRUBS = [

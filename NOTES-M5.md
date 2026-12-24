@@ -23,13 +23,15 @@
 - Per-level vegetation through `Level.veg` (density, hue, tint, palette, bamboo).
 - Checks: `tsc` OK, `npm run build` OK, the dev page loads with 0 errors, overview screenshot `.playwright-mcp/m5-overview.png`.
 
-## Not yet verified / to do next
-1. Walk test in Explore mode (third person): cross each of the 6 links; check the step-up at both ends (STEP_UP 0.5).
-2. Mansion courtyard reachable on foot: gate at x 8.4, veranda step stones.
-3. Placement overlaps: trees and rocks clipping halls; hamlet and dojo groves near rims.
-4. FPS on integrated GPU: M4 was about 42. Shadows now cover ±50, so resolution is lower; raise the mapSize or tighten it if it looks soft.
-5. Free-camera HOME framing (Scene.tsx `HOME`): currently a wide overview; tweak to taste.
-6. Bundle is 1.42 MB (warning only); code-split later if needed.
+## Verified (Explore mode, third person)
+- All 6 links crossed in both directions (12/12): each walk ends on the target island.
+- Mansion courtyard reached on foot through the east gate.
+- Trees clipping buildings or the rim fixed: hamlet maple, blossom and maple2; sanctuary maple2; spring pine.
+
+## Still to do
+1. FPS on integrated GPU: M4 was about 42. Shadows now cover ±50, so resolution is lower; raise the mapSize or tighten it if it looks soft.
+2. Free-camera HOME framing (Scene.tsx `HOME`): currently a wide overview; tweak to taste.
+3. Bundle is 1.42 MB (warning only); code-split later if needed.
 
 ## Key places
 - Island shapes and paths: `src/scene/world.ts`, after `waterY`.
