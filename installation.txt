@@ -1,0 +1,69 @@
+# Yugen - Installation & Setup Commands
+#
+# Note: A .txt file cannot be executed directly by the OS. Run these commands
+# from the project root directory in PowerShell, Command Prompt, or Bash.
+# (For this Node.js project, package.json and package-lock.json are the
+# canonical dependency manifests.)
+
+# ==============================================================================
+# Prerequisites
+# ==============================================================================
+# - Node.js: ^20.19.0 || >=22.12.0  (verified on v24.16.0)
+# - npm: bundled with Node.js        (verified on v11.13.0)
+#
+# Verify installed versions:
+node -v
+npm -v
+
+# ==============================================================================
+# 1. Recommended Installation (uses package-lock.json for exact versions)
+# ==============================================================================
+npm ci
+
+# Alternative (if you want npm to resolve/update from package.json):
+# npm install
+
+# ==============================================================================
+# 2. Manual Installation of All Required Dependencies (from package.json)
+# ==============================================================================
+# Runtime dependencies:
+npm install "@react-three/drei@^10.7.9" "@react-three/fiber@^9.8.2" "react@^19.3.1" "react-dom@^19.3.1" "three@^0.188.0"
+
+# Development dependencies:
+npm install -D "@types/react@^19.3.4" "@types/react-dom@^19.3.0" "@types/three@^0.188.0" "@vitejs/plugin-react@^6.4.0" "typescript@^5.9.3" "vite@^8.4.6"
+
+# ==============================================================================
+# 3. Run & Verify Commands
+# ==============================================================================
+# Start the development server:
+npm run dev
+
+# Start the development server on the fixed port used in NOTES-M5.md:
+# npx vite --port 5288 --strictPort
+
+# Type-check with TypeScript:
+npm run typecheck
+
+# Type-check and build for production (outputs to dist/):
+npm run build
+
+# Preview the production build locally:
+npm run preview
+
+# ==============================================================================
+# Full Dependency List (matches package.json)
+# ==============================================================================
+# dependencies:
+#   @react-three/drei   ^10.7.9
+#   @react-three/fiber  ^9.8.2
+#   react               ^19.3.1
+#   react-dom           ^19.3.1
+#   three               ^0.188.0
+#
+# devDependencies:
+#   @types/react        ^19.3.4
+#   @types/react-dom    ^19.3.0
+#   @types/three        ^0.188.0
+#   @vitejs/plugin-react ^6.4.0
+#   typescript          ^5.9.3
+#   vite                ^8.4.6
