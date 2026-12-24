@@ -1,5 +1,6 @@
 // Scene composition: lighting, atmosphere, camera rig and every world component.
-import type { RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { CameraControls } from '@react-three/drei'
 import { AtmosphereController, LightingController, PostFX, TimeController } from '../env/Controllers'
 import { Atmosphere } from './Atmosphere'
@@ -11,11 +12,27 @@ import { House, Hut } from './Architecture'
 import { LanternLights, Props } from './Props'
 import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
+import { Inhabitants } from '../explore/Inhabitants'
 import { Village } from './VillageScene'
 
 export const HOME = { pos: [52, 54, 96] as const, target: [-4, -2, -6] as const }
 
-export function Scene({ controls }: { controls: RefObject<CameraControls | null> }) {
+/** Fires once after the whole scene has mounted and completed two rendered WebGL frames. */
+function SceneReady({ onReady }: { onReady?: () => void }) {
+  const frames = useRef(0)
+  const fired = useRef(false)
+  useFrame(() => {
+    if (fired.current || !onReady) return
+    frames.current += 1
+    if (frames.current >= 2) {
+      fired.current = true
+      onReady()
+    }
+  })
+  return null
+}
+
+export function Scene({ controls, onReady }: { controls: RefObject<CameraControls | null>; onReady?: () => void }) {
   return (
     <>
       <TimeController />
@@ -39,6 +56,7 @@ export function Scene({ controls }: { controls: RefObject<CameraControls | null>
         onEnd={() => document.body.classList.remove('dragging')}
       />
       <Explorer controls={controls} />
+      <Inhabitants />
       <SkyDome />
       <CloudLayers />
       <DistantIsles />
@@ -58,6 +76,7 @@ export function Scene({ controls }: { controls: RefObject<CameraControls | null>
       <Props />
       <LanternLights />
       <Atmosphere />
+      <SceneReady onReady={onReady} />
     </>
   )
 }

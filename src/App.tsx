@@ -6,6 +6,7 @@ import { HOME, Scene } from './scene/Scene'
 import { Overlay } from './ui/Overlay'
 import { TimePanel } from './ui/TimePanel'
 import { ExploreUI } from './ui/ExploreUI'
+import { LoadingScreen } from './ui/LoadingScreen'
 import { clock } from './env/time'
 import { WORLD_BOUNDS } from './scene/world'
 
@@ -29,6 +30,13 @@ function bench(n = 40) {
 export function App() {
   const controls = useRef<CameraControls | null>(null)
   const [ready, setReady] = useState(false)
+  const [sceneReady, setSceneReady] = useState(false)
+  const mountedAt = useRef(performance.now())
+  const handleSceneReady = () => {
+    const elapsed = performance.now() - mountedAt.current
+    const wait = Math.max(0, 650 - elapsed)
+    setTimeout(() => setSceneReady(true), wait)
+  }
 
   useEffect(() => {
     if (!ready || !controls.current) return
@@ -52,12 +60,13 @@ export function App() {
         }}
       >
         <Suspense fallback={null}>
-          <Scene controls={controls} />
+          <Scene controls={controls} onReady={handleSceneReady} />
         </Suspense>
       </Canvas>
       <Overlay controls={controls} />
       <TimePanel />
       <ExploreUI />
+      <LoadingScreen ready={sceneReady} />
     </>
   )
 }

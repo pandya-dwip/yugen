@@ -1,10 +1,32 @@
 // Explore-mode state. UI subscribes (useSyncExternalStore); the controller reads/writes the mutable
-// fields directly every frame — React only re-renders when the mode or guide visibility changes.
+// fields directly every frame — React only re-renders when mode, character, or guide visibility changes.
 import * as THREE from 'three'
 
 export type CamMode = 'free' | 'third' | 'first'
 export const MODES: CamMode[] = ['third', 'first', 'free'] // V cycles in this order
 export const MODE_LABEL: Record<CamMode, string> = { first: 'First Person', third: 'Third Person', free: 'Free Camera' }
+
+export const CHARACTER_IDS = [
+  'samurai',
+  'oldMaster',
+  'rogueNinja',
+  'resident',
+  'playfulWanderer',
+  'mountainKeeper',
+  'caretaker',
+  'musician',
+] as const
+export type CharacterId = (typeof CHARACTER_IDS)[number]
+export const CHARACTER_LABEL: Record<CharacterId, string> = {
+  samurai: 'Samurai',
+  oldMaster: 'Old Master',
+  rogueNinja: 'Rogue Ninja',
+  resident: 'Resident',
+  playfulWanderer: 'Wanderer',
+  mountainKeeper: 'Mountain Keeper',
+  caretaker: 'Caretaker',
+  musician: 'Musician',
+}
 
 /** The explorer as other systems see it — future interactions (inspect, sit, lanterns) read from here. */
 export const player = {
@@ -16,18 +38,30 @@ export const player = {
   surface: '' as string,
 }
 
+export const CHARACTER_ISLAND: Record<CharacterId, string> = {
+  samurai: 'Upper Sanctuary',
+  oldMaster: 'Grand Mansion',
+  rogueNinja: 'Training Island',
+  resident: 'Residential Village',
+  playfulWanderer: 'Great Tree Village',
+  mountainKeeper: 'Mountain River',
+  caretaker: 'Traditional Hamlet',
+  musician: 'Natural Sanctuary',
+}
+
 export const explore = {
   mode: 'free' as CamMode,
+  character: 'samurai' as CharacterId,
   guide: true,
   locked: false,
   /** one-shot requests from the UI, consumed by the controller */
-  req: { respawn: false, resetCam: false, zoom: 0 },
+  req: { respawn: false, resetCam: false, zoom: 0, goHome: false },
 }
 
 const subs = new Set<() => void>()
-let snap = { mode: explore.mode, guide: explore.guide, locked: explore.locked }
+let snap = { mode: explore.mode, character: explore.character, guide: explore.guide, locked: explore.locked }
 const notify = () => {
-  snap = { mode: explore.mode, guide: explore.guide, locked: explore.locked }
+  snap = { mode: explore.mode, character: explore.character, guide: explore.guide, locked: explore.locked }
   subs.forEach((f) => f())
 }
 export const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
@@ -39,6 +73,13 @@ export function setMode(m: CamMode) {
   notify()
 }
 export const cycleMode = () => setMode(MODES[(MODES.indexOf(explore.mode) + 1) % MODES.length])
+export function setCharacter(c: CharacterId) {
+  if (c === explore.character) return
+  explore.character = c
+  explore.req.goHome = true
+  notify()
+}
+export const cycleCharacter = () => setCharacter(CHARACTER_IDS[(CHARACTER_IDS.indexOf(explore.character) + 1) % CHARACTER_IDS.length])
 export function setGuide(v: boolean) {
   explore.guide = v
   notify()

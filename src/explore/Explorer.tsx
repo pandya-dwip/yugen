@@ -1,13 +1,38 @@
 // Explore Mode: character controller + camera mode manager (first / third person / free).
 // Everything runs in the render loop on refs; React only hears about mode and pointer-lock changes.
-import { useEffect, useMemo, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import type { CameraControls } from '@react-three/drei'
 import * as THREE from 'three'
-import { animateSamurai, buildSamurai, RUN, updateSamuraiLook, WALK } from './samurai'
+import { animateSamurai, buildSamurai, RUN, updateSamuraiLook, WALK, type SamuraiRig } from './samurai'
+import { NPC_PLACEMENTS } from './Inhabitants'
+import {
+  animateNpcMotion,
+  buildCaretaker,
+  buildMountainKeeper,
+  buildMusician,
+  buildOldMaster,
+  buildPlayfulWanderer,
+  buildResident,
+  buildRogueNinja,
+  isolateNpcMaterials,
+  setNpcHidden,
+  updateNpcRim,
+  type NpcRig,
+} from './npcs'
 import { LEVELS, WORLD_BOUNDS } from '../scene/world'
 import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
-import { cycleMode, explore, player, setLocked, type CamMode } from './store'
+import { cycleCharacter, cycleMode, explore, player, setLocked, type CamMode, type CharacterId } from './store'
+
+const NPC_BUILDERS: Record<Exclude<CharacterId, 'samurai'>, () => NpcRig> = {
+  oldMaster: buildOldMaster,
+  rogueNinja: buildRogueNinja,
+  resident: buildResident,
+  playfulWanderer: buildPlayfulWanderer,
+  mountainKeeper: buildMountainKeeper,
+  caretaker: buildCaretaker,
+  musician: buildMusician,
+}
 
 const GRAVITY = 19
 const JUMP_V = 6.4
@@ -26,7 +51,25 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b
 
 export function Explorer({ controls }: { controls: RefObject<CameraControls | null> }) {
   const { camera, gl } = useThree()
-  const rig = useMemo(buildSamurai, [])
+  const hostRef = useRef<THREE.Group>(null)
+  const rigs = useMemo(() => {
+    const samurai = buildSamurai()
+    return {
+      samurai,
+      npcs: new Map<Exclude<CharacterId, 'samurai'>, NpcRig>(),
+      activeId: 'samurai' as CharacterId,
+      active: samurai as SamuraiRig | NpcRig,
+    }
+  }, [])
+  const getRig = (id: CharacterId): SamuraiRig | NpcRig => {
+    if (id === 'samurai') return rigs.samurai
+    let nr = rigs.npcs.get(id)
+    if (!nr) {
+      nr = isolateNpcMaterials(NPC_BUILDERS[id]())
+      rigs.npcs.set(id, nr)
+    }
+    return nr
+  }
   const st = useMemo(() => {
     const g = surfaceAt(SPAWN.x, SPAWN.z, 50)
     return {
@@ -50,6 +93,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return
       if (e.code === 'KeyV' && !e.repeat) return cycleMode()
+      if (e.code === 'KeyC' && !e.repeat) return cycleCharacter()
       if (GAME_KEYS.has(e.code)) e.preventDefault()
       if (explore.mode !== 'free') {
         if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
@@ -164,9 +208,26 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const exploring = st.mode !== 'free'
 
     // fall recovery / respawn: veil fades in (CSS), teleport under cover, veil lifts
+    const homeOf = (id: CharacterId) => {
+      if (id === 'samurai') return { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw, y: surfaceAt(SPAWN.x, SPAWN.z, 50).h }
+      const p = NPC_PLACEMENTS.find((n) => n.id === id)!
+      const y = p.y !== undefined ? p.y : surfaceAt(p.x, p.z, p.yMax ?? 10).h
+      return { x: p.x, z: p.z, yaw: p.yaw, y: Number.isFinite(y) ? y : 0 }
+    }
+    if (explore.req.goHome) {
+      explore.req.goHome = false
+      const h = homeOf(explore.character)
+      Object.assign(st, { x: h.x, z: h.z, y: h.y, renderY: h.y, vx: 0, vz: 0, vy: 0, grounded: true, ground: surfaceAt(h.x, h.z, h.y + 0.6), yaw: h.yaw, prevYaw: h.yaw, camYaw: h.yaw, airT: 0 })
+      st.safe.x = h.x
+      st.safe.z = h.z
+      st.pivot.set(h.x, h.y + 1.5, h.z)
+      st.camDist = Math.min(st.camDist, 4.6)
+      st.trans = 1
+    }
     if (explore.req.respawn) {
       explore.req.respawn = false
-      respawnTo(SPAWN.x, SPAWN.z, t)
+      const h = homeOf(explore.character)
+      respawnTo(h.x, h.z, t)
     }
     if (st.veilAt >= 0 && st.veilTo && t - st.veilAt > 0.5) {
       const g = surfaceAt(st.veilTo.x, st.veilTo.z, 50)
@@ -257,7 +318,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       st.airT += dt
       const g = surfaceAt(st.x, st.z, prevY + 0.05)
       if (st.vy <= 0 && st.y <= g.h) {
-        rig.land = Math.max(rig.land, THREE.MathUtils.clamp(-st.vy / 13, 0.2, 1))
+        rigs.active.land = Math.max(rigs.active.land, THREE.MathUtils.clamp(-st.vy / 13, 0.2, 1))
         st.y = g.h
         st.vy = 0
         st.grounded = true
@@ -280,10 +341,28 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const yawRate = angDiff(st.prevYaw, st.yaw) / Math.max(dt, 1e-4)
     st.prevYaw = st.yaw
 
+    // ---- sync active playable character rig seamlessly (preserves position, facing & gait phase)
+    if (rigs.activeId !== explore.character && hostRef.current) {
+      const prev = rigs.active
+      const next = getRig(explore.character)
+      next.phase = prev.phase
+      next.land = prev.land
+      next.air = prev.air
+      next.turn = prev.turn
+      hostRef.current.remove(prev.root)
+      hostRef.current.add(next.root)
+      rigs.activeId = explore.character
+      rigs.active = next
+    }
+    const activeRig = rigs.active
+    const isSamurai = rigs.activeId === 'samurai'
+
     // ---- character
-    rig.root.position.set(st.x, st.renderY, st.z)
-    rig.root.rotation.y = st.yaw
-    animateSamurai(rig, { speed: st.speed, grounded: st.grounded, vy: st.vy, yawRate, t }, dt)
+    activeRig.root.position.set(st.x, st.renderY, st.z)
+    activeRig.root.rotation.y = st.yaw
+    const motion = { speed: st.speed, grounded: st.grounded, vy: st.vy, yawRate, t }
+    if (isSamurai) animateSamurai(activeRig as SamuraiRig, motion, dt)
+    else animateNpcMotion(activeRig as NpcRig, motion, dt)
     Object.assign(player, { yaw: st.yaw, grounded: st.grounded, speed: st.speed, surface: st.ground.kind })
     player.pos.set(st.x, st.y, st.z)
 
@@ -306,8 +385,8 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         hidden = st.camDist < 0.65
       } else {
         // eye height with a light step bob and the landing dip
-        const bob = Math.sin(rig.phase * 2) * 0.022 * THREE.MathUtils.smoothstep(st.speed, 0.2, 2)
-        desired.set(st.x + Math.sin(st.yaw) * 0.1, st.renderY + 1.6 + bob - rig.land * 0.2, st.z + Math.cos(st.yaw) * 0.1)
+        const bob = Math.sin(rigs.active.phase * 2) * 0.022 * THREE.MathUtils.smoothstep(st.speed, 0.2, 2)
+        desired.set(st.x + Math.sin(st.yaw) * 0.1, st.renderY + 1.6 + bob - rigs.active.land * 0.2, st.z + Math.cos(st.yaw) * 0.1)
         hidden = true
       }
       if (st.trans < 1) {
@@ -360,7 +439,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         }
       }
     }
-    updateSamuraiLook(rig, hidden)
+    if (isSamurai) updateSamuraiLook(activeRig as SamuraiRig, hidden)
+    else {
+      updateNpcRim()
+      setNpcHidden(activeRig as NpcRig, hidden)
+    }
   }, 0.5)
 
   /** One collision-checked horizontal step. */
@@ -380,5 +463,14 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     return true
   }
 
-  return <primitive object={rig.root} />
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    host.add(rigs.active.root)
+    return () => {
+      host.remove(rigs.active.root)
+    }
+  }, [rigs])
+
+  return <group ref={hostRef} />
 }

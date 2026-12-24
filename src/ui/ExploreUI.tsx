@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react'
-import { explore, getSnapshot, MODE_LABEL, setGuide, setMode, subscribe, type CamMode } from '../explore/store'
+import { useState, useSyncExternalStore } from 'react'
+import { CHARACTER_IDS, CHARACTER_ISLAND, CHARACTER_LABEL, explore, getSnapshot, MODE_LABEL, setCharacter, setGuide, setMode, subscribe, type CamMode } from '../explore/store'
 
 const ICON: Record<CamMode, string> = {
   first: 'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
@@ -12,12 +12,14 @@ const KEYS: [string, string[]][] = [
   ['Jump', ['Space']],
   ['Look', ['Mouse']],
   ['Camera', ['V']],
+  ['Character', ['C']],
   ['Release', ['Esc']],
   ['Return', ['R']],
 ]
 
 export function ExploreUI() {
   const s = useSyncExternalStore(subscribe, getSnapshot)
+  const [charOpen, setCharOpen] = useState(false)
   const exploring = s.mode !== 'free'
   return (
     <>
@@ -40,6 +42,41 @@ export function ExploreUI() {
           </button>
         ))}
       </nav>
+      <div className="char-picker" aria-label="Playable character">
+        <button
+          className="char-toggle"
+          aria-expanded={charOpen}
+          title="Switch playable character (C cycles)"
+          onClick={(e) => {
+            setCharOpen((v) => !v)
+            e.currentTarget.blur()
+          }}
+        >
+          <span className="char-dot" aria-hidden />
+          <span>{CHARACTER_LABEL[s.character]}</span>
+          <span className={'chev' + (charOpen ? ' open' : '')} aria-hidden>▾</span>
+        </button>
+        {charOpen && (
+          <div className="char-menu">
+            {CHARACTER_IDS.map((id) => (
+              <button
+                key={id}
+                className={s.character === id ? 'active' : ''}
+                aria-pressed={s.character === id}
+                title={CHARACTER_ISLAND[id]}
+                onClick={(e) => {
+                  setCharacter(id)
+                  setCharOpen(false)
+                  e.currentTarget.blur()
+                }}
+              >
+                <span className="char-name">{CHARACTER_LABEL[id]}</span>
+                <span className="char-island">{CHARACTER_ISLAND[id]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {exploring &&
         (s.guide ? (
           <aside className="explore-guide" aria-label="Explore controls">

@@ -13,13 +13,15 @@ import { heightAt, LEVELS, lower, radialT, STAIRS, stairAt, upper, wallRadius, w
 import { villageBuild } from '../scene/village'
 import { districtsBuild } from '../scene/districts'
 import { expansionBuilds } from '../scene/expansion'
+import { NPC_PLACEMENTS } from './Inhabitants'
+import { explore } from './store'
 
 export const CHAR_R = 0.3
 export const CHAR_H = 1.72
 
 // ---------- proxy shapes ----------
 // `cam`: occludes the third-person camera; `walk` (default true): blocks the explorer.
-interface Base { y0: number; y1: number; cam?: boolean; walk?: boolean }
+interface Base { y0: number; y1: number; cam?: boolean; walk?: boolean; npcId?: string }
 interface Circle extends Base { k: 'c'; x: number; z: number; r: number }
 /** oriented box; local u = dx·c + dz·s, v = −dx·s + dz·c */
 interface Box extends Base { k: 'b'; x: number; z: number; hw: number; hd: number; c: number; s: number }
@@ -183,6 +185,11 @@ export function world() {
   surfs.push(...v.surfs)
   for (const d of districtsBuild()) solids.push(...d.solids), surfs.push(...d.surfs)
   for (const e of expansionBuilds()) solids.push(...e.solids), surfs.push(...e.surfs)
+  // NPC inhabitants: soft cylinder collision so the player walks naturally around them
+  for (const n of NPC_PLACEMENTS) {
+    const y = n.y !== undefined ? n.y : heightAt(LEVELS.find((L) => radialT(L, n.x, n.z) < 1.0) ?? upper, n.x, n.z)
+    solids.push({ k: 'c', x: n.x, z: n.z, r: n.r, y0: y - 0.3, y1: y + 1.8, npcId: n.id })
+  }
   return (built = { solids, surfs })
 }
 
@@ -245,7 +252,7 @@ const overlapsY = (o: { y0: number; y1: number }, y: number, h: number) => y < o
  */
 export function pushOut(p: { x: number; z: number }, y: number, h = CHAR_H, r = CHAR_R) {
   for (const o of world().solids) {
-    if (o.walk === false || !overlapsY(o, y, h)) continue
+    if (o.walk === false || (o.npcId && o.npcId === explore.character) || !overlapsY(o, y, h)) continue
     if (o.k === 'c') {
       const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), m = o.r + r
       if (d < m && d > 1e-6) (p.x = o.x + (dx / d) * m), (p.z = o.z + (dz / d) * m)
