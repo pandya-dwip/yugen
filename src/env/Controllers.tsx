@@ -1,0 +1,157 @@
+// Time → environment → lights / fog / IBL / bloom. Everything runs in the render loop; no React state.
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js'
+import { tickWind } from '../lib/wind'
+import { clock, hourDelta, tickClock } from './time'
+import { env, evaluate } from './environment'
+import { fogUniforms } from './heightFog'
+import { emissives } from '../scene/materials'
+import { skyMaterial } from '../scene/Sky'
+
+/** Advances the clock and wind, then evaluates the environment — runs before everything else. */
+export function TimeController() {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1)
+    tickWind(dt)
+    tickClock(dt)
+    evaluate(clock.current)
+    // light-on-dark overlay text after dusk (DOM touched only when it flips)
+    const night = env.n.glow < 0.6
+    if (night !== document.body.classList.contains('night')) document.body.classList.toggle('night', night)
+  }, -2)
+  return null
+}
+
+const WORLD_MID = new THREE.Vector3(10, -2, -3)
+
+/** Sun/moon key light with shadows, sky/ground hemisphere, fills — and every emissive in the scene. */
+export function LightingController() {
+  const key = useRef<THREE.DirectionalLight>(null!)
+  const hemi = useRef<THREE.HemisphereLight>(null!)
+  const amb = useRef<THREE.AmbientLight>(null!)
+  const fill = useRef<THREE.DirectionalLight>(null!)
+  const bounce = useRef<THREE.DirectionalLight>(null!)
+  const glowing = useMemo(emissives, [])
+  useFrame(() => {
+    const { c, n, u } = env
+    // the shadow frustum is centred between the sanctuary and the village terrace
+    key.current.position.copy(env.keyDir).multiplyScalar(45).add(WORLD_MID)
+    key.current.target.position.copy(WORLD_MID)
+    key.current.target.updateMatrixWorld()
+    key.current.color.copy(c.key)
+    key.current.intensity = n.keyI * (env.sunDir.y > 0 ? env.sunUp : env.moonUp)
+    hemi.current.color.copy(c.hemiSky)
+    hemi.current.groundColor.copy(c.hemiGround)
+    hemi.current.intensity = n.hemiI
+    amb.current.intensity = 0.12 + n.glow * 0.1
+    amb.current.color.copy(c.hemiSky)
+    fill.current.intensity = 0.25 + n.glow * 0.45
+    fill.current.color.copy(c.hemiSky)
+    bounce.current.intensity = 0.15 + n.glow * 0.3
+    bounce.current.color.copy(c.cloudLit)
+    const lamps = u.uLamps.value
+    for (const [m, day, night] of glowing) m.emissiveIntensity = day + (night - day) * lamps
+  }, -1)
+  return (
+    <>
+      <hemisphereLight ref={hemi} />
+      <ambientLight ref={amb} />
+      <directionalLight ref={fill} position={[-30, 10, -25]} />
+      <directionalLight ref={bounce} position={[5, -30, 10]} />
+      <directionalLight
+        ref={key}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        shadow-radius={2.5}
+        shadow-camera-left={-32}
+        shadow-camera-right={32}
+        shadow-camera-top={32}
+        shadow-camera-bottom={-32}
+        shadow-camera-near={5}
+        shadow-camera-far={100}
+      />
+    </>
+  )
+}
+
+/** Distance + height fog, exposure and image-based lighting captured from the live sky. */
+export function AtmosphereController() {
+  const { scene, gl } = useThree()
+  const ibl = useMemo(() => {
+    const s = new THREE.Scene()
+    s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMaterial()))
+    return { scene: s, pmrem: new THREE.PMREMGenerator(gl), rt: null as THREE.WebGLRenderTarget | null, hour: -99, at: 0 }
+  }, [gl])
+  useEffect(() => {
+    scene.fog = new THREE.Fog('#ffffff', 110, 420)
+    return () => {
+      ibl.rt?.dispose()
+      ibl.pmrem.dispose()
+    }
+  }, [scene, ibl])
+  useFrame(({ clock: c }) => {
+    const { n } = env
+    const fog = scene.fog as THREE.Fog
+    fog.color.copy(env.c.fog)
+    // nights pull the fog closer so the island floats in its own pocket of air
+    fog.near = 70 + n.glow * 50
+    fog.far = 260 + n.glow * 170
+    const hf = fogUniforms.uHeightFog.value
+    hf.set(n.hfog, -26, -3 + n.hfog * 6, 0.03)
+    fogUniforms.uHeightFogColor.value.copy(env.c.fog).lerp(env.c.cloudLit, 0.3)
+    gl.toneMappingExposure = n.exposure
+    scene.environmentIntensity = n.envI
+    // re-capture the sky for IBL only when the time has moved noticeably (PMREM is not per-frame work)
+    const now = c.elapsedTime
+    if (Math.abs(hourDelta(ibl.hour, env.hour)) > 0.15 && now - ibl.at > 0.35) {
+      const rt = ibl.pmrem.fromScene(ibl.scene, 0.02, 0.1, 200, { size: 256 })
+      ibl.rt?.dispose()
+      ibl.rt = rt
+      scene.environment = rt.texture
+      ibl.hour = env.hour
+      ibl.at = now
+    }
+  })
+  return null
+}
+
+/** HDR render → selective-by-luminance bloom (only lanterns, windows, sun glints exceed the threshold) → tone map. */
+export function PostFX() {
+  const { gl, scene, camera, size } = useThree()
+  const fx = useMemo(() => {
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+    const composer = new EffectComposer(gl, target)
+    composer.addPass(new RenderPass(scene, camera))
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.45, 1.0)
+    composer.addPass(bloom)
+    composer.addPass(new OutputPass())
+    // ponytail: FXAA, not MSAA — 4x MSAA on the half-float target cost ~10 ms/frame on Intel UHD
+    composer.addPass(new FXAAPass())
+    return { composer, bloom }
+  }, [gl, scene, camera])
+  useEffect(() => {
+    fx.composer.setPixelRatio(gl.getPixelRatio())
+    fx.composer.setSize(size.width, size.height)
+  }, [fx, gl, size])
+  useEffect(() => {
+    if (import.meta.env.DEV) Object.assign(window, { __renderFrame: () => fx.composer.render(), __fx: fx })
+    return () => fx.composer.dispose()
+  }, [fx])
+  useFrame((_, dt) => {
+    // lanterns earn a softer, wider glow at night; daytime bloom is reserved for sun glints
+    const lamps = env.u.uLamps.value
+    fx.bloom.strength = 0.2 + lamps * 0.32
+    fx.bloom.radius = 0.35 + lamps * 0.25
+    fx.bloom.threshold = 1.1 - lamps * 0.1
+    fx.composer.render(dt)
+  }, 1)
+  return null
+}

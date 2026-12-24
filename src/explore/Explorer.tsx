@@ -1,0 +1,345 @@
+// Explore Mode: character controller + camera mode manager (first / third person / free).
+// Everything runs in the render loop on refs; React only hears about mode and pointer-lock changes.
+import { useEffect, useMemo, type RefObject } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import type { CameraControls } from '@react-three/drei'
+import * as THREE from 'three'
+import { animateSamurai, buildSamurai, RUN, updateSamuraiLook, WALK } from './samurai'
+import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
+import { cycleMode, explore, player, setLocked, type CamMode } from './store'
+
+const GRAVITY = 19
+const JUMP_V = 6.4
+const STEP_UP = 0.5
+const STEP_DOWN = 0.62
+const SENS = 0.0024
+const FOV: Record<CamMode, number> = { free: 42, third: 50, first: 66 }
+const PITCH: Record<'third' | 'first', [number, number]> = { third: [-0.45, 1.25], first: [-1.35, 1.35] }
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'])
+
+const euler = new THREE.Euler(0, 0, 0, 'YXZ')
+const lookQuat = (yaw: number, pitch: number, out: THREE.Quaternion) => out.setFromEuler(euler.set(-pitch, yaw + Math.PI, 0))
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+
+export function Explorer({ controls }: { controls: RefObject<CameraControls | null> }) {
+  const { camera, gl } = useThree()
+  const rig = useMemo(buildSamurai, [])
+  const st = useMemo(() => {
+    const g = surfaceAt(SPAWN.x, SPAWN.z, 50)
+    return {
+      x: SPAWN.x, z: SPAWN.z, y: g.h, renderY: g.h, vx: 0, vz: 0, vy: 0, grounded: true, ground: g as Ground,
+      yaw: SPAWN.yaw, camYaw: SPAWN.yaw, pitch: 0.3, zoom: 4.6, zoomS: 4.6, camDist: 4.6, pivot: new THREE.Vector3(SPAWN.x, g.h + 1.5, SPAWN.z),
+      mode: 'free' as CamMode, trans: 1, transDur: 0.9, from: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 42 },
+      keys: new Set<string>(), lookX: 0, lookY: 0, dragging: false, jumpAt: -9, airT: 0,
+      safe: { x: SPAWN.x, z: SPAWN.z }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number },
+      prevYaw: SPAWN.yaw, speed: 0,
+      // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
+      camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(),
+      tmpV: new THREE.Vector3(), tmpQ: new THREE.Quaternion(), p: { x: 0, z: 0 },
+    }
+  }, [])
+
+  // ---------- input ----------
+  useEffect(() => {
+    const canvas = gl.domElement
+    const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return
+      if (e.code === 'KeyV' && !e.repeat) return cycleMode()
+      if (explore.mode === 'free') return
+      if (GAME_KEYS.has(e.code)) e.preventDefault()
+      if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
+      if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
+      st.keys.add(e.code)
+    }
+    const up = (e: KeyboardEvent) => st.keys.delete(e.code)
+    const clear = () => st.keys.clear()
+    const pdown = (e: PointerEvent) => {
+      if (explore.mode === 'free' || e.button !== 0) return
+      st.dragging = true
+      if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {})
+    }
+    const pup = () => (st.dragging = false)
+    const move = (e: MouseEvent) => {
+      if (explore.mode === 'free') return
+      if (document.pointerLockElement === canvas || st.dragging) {
+        st.lookX += e.movementX
+        st.lookY += e.movementY
+      }
+    }
+    const lock = () => setLocked(document.pointerLockElement === canvas)
+    const wheel = (e: WheelEvent) => {
+      if (explore.mode !== 'third') return
+      e.preventDefault()
+      st.zoom = THREE.MathUtils.clamp(st.zoom + e.deltaY * 0.004, 1.6, 9)
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', clear)
+    canvas.addEventListener('pointerdown', pdown)
+    window.addEventListener('pointerup', pup)
+    document.addEventListener('mousemove', move)
+    document.addEventListener('pointerlockchange', lock)
+    canvas.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', clear)
+      canvas.removeEventListener('pointerdown', pdown)
+      window.removeEventListener('pointerup', pup)
+      document.removeEventListener('mousemove', move)
+      document.removeEventListener('pointerlockchange', lock)
+      canvas.removeEventListener('wheel', wheel)
+    }
+  }, [gl, st])
+
+  useEffect(() => {
+    if (import.meta.env.DEV) Object.assign(window, { explorer: st, explore, player })
+  }, [st])
+
+  // ---------- mode changes ----------
+  const switchMode = (to: CamMode) => {
+    const from = st.mode
+    st.mode = to
+    const cam = camera as THREE.PerspectiveCamera
+    const cc = controls.current
+    // where the viewer actually is right now
+    const curPos = from === 'free' ? cam.position.clone() : st.camPos.clone()
+    const curQuat = from === 'free' ? cam.quaternion.clone() : st.camQuat.clone()
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(curQuat)
+    if (to === 'free') {
+      if (document.pointerLockElement) document.exitPointerLock()
+      st.keys.clear()
+      cam.near = 0.3
+      cam.updateProjectionMatrix()
+      if (!cc) return
+      // hand the current view to the orbit controls, then ease back into their limits (no jump)
+      const target = from === 'third' ? st.pivot.clone() : curPos.clone().addScaledVector(fwd, 3)
+      cc.enabled = true
+      cc.setLookAt(curPos.x, curPos.y, curPos.z, target.x, target.y, target.z, false)
+      cam.position.copy(curPos)
+      cam.quaternion.copy(curQuat)
+      cc.dollyTo(Math.max(9, curPos.distanceTo(target)), true)
+      cc.rotatePolarTo(cc.polarAngle, true)
+      return
+    }
+    if (from === 'free') {
+      if (cc) cc.enabled = false
+      // keep looking the way the free camera looked; the rig swings in behind the explorer
+      st.camYaw = Math.atan2(fwd.x, fwd.z)
+      st.pitch = THREE.MathUtils.clamp(Math.asin(-fwd.y), 0.05, 0.6)
+      st.pivot.set(st.x, st.renderY + 1.5, st.z)
+      st.camDist = st.zoomS = st.zoom
+    }
+    if (to === 'first') st.pitch = THREE.MathUtils.clamp(st.pitch, 0, 0.35)
+    st.trans = 0
+    // long glides (from the far orbit view) get a little more time
+    st.transDur = THREE.MathUtils.clamp(0.7 + curPos.distanceTo(st.pivot) / 35, 0.9, 1.8)
+    st.from.pos.copy(curPos)
+    st.from.quat.copy(curQuat)
+    st.from.fov = cam.fov
+    cam.near = 0.1
+    cam.updateProjectionMatrix()
+  }
+
+  const respawnTo = (x: number, z: number, now: number) => {
+    if (st.veilAt >= 0) return
+    st.veilAt = now
+    st.veilTo = { x, z }
+    document.body.classList.add('veil-on')
+  }
+
+  // ---------- per frame ----------
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05), t = clock.elapsedTime
+    const k = (rate: number) => 1 - Math.exp(-rate * dt)
+    const cam = camera as THREE.PerspectiveCamera
+    if (explore.mode !== st.mode) switchMode(explore.mode)
+    const exploring = st.mode !== 'free'
+
+    // fall recovery / respawn: veil fades in (CSS), teleport under cover, veil lifts
+    if (explore.req.respawn) {
+      explore.req.respawn = false
+      respawnTo(SPAWN.x, SPAWN.z, t)
+    }
+    if (st.veilAt >= 0 && st.veilTo && t - st.veilAt > 0.5) {
+      const g = surfaceAt(st.veilTo.x, st.veilTo.z, 50)
+      Object.assign(st, { x: st.veilTo.x, z: st.veilTo.z, y: g.h, renderY: g.h, vx: 0, vz: 0, vy: 0, grounded: true, ground: g, airT: 0, veilTo: null })
+      st.pivot.set(st.x, g.h + 1.5, st.z)
+      st.camDist = Math.min(st.camDist, 2)
+      st.trans = 1
+    }
+    if (st.veilAt >= 0 && t - st.veilAt > 0.75) {
+      st.veilAt = -1
+      document.body.classList.remove('veil-on')
+    }
+
+    // ---- look & zoom
+    if (exploring) {
+      st.camYaw -= st.lookX * SENS
+      const [p0, p1] = PITCH[st.mode as 'third' | 'first']
+      st.pitch = THREE.MathUtils.clamp(st.pitch + st.lookY * SENS, p0, p1)
+      if (explore.req.zoom) st.zoom = THREE.MathUtils.clamp(st.zoom + explore.req.zoom, 1.6, 9)
+      if (explore.req.resetCam) {
+        st.camYaw = st.yaw
+        st.pitch = 0.3
+        st.zoom = 4.6
+      }
+    }
+    st.lookX = st.lookY = 0
+    explore.req.zoom = 0
+    explore.req.resetCam = false
+
+    // ---- desired velocity (camera-relative), smooth acceleration; little control in the air
+    const K = st.keys, input = exploring && st.veilAt < 0
+    const fwd = input ? +(K.has('KeyW') || K.has('ArrowUp')) - +(K.has('KeyS') || K.has('ArrowDown')) : 0
+    const side = input ? +(K.has('KeyD') || K.has('ArrowRight')) - +(K.has('KeyA') || K.has('ArrowLeft')) : 0
+    const running = K.has('ShiftLeft') || K.has('ShiftRight')
+    const sy = Math.sin(st.camYaw), cy = Math.cos(st.camYaw)
+    let wx = sy * fwd - cy * side, wz = cy * fwd + sy * side
+    const wl = Math.hypot(wx, wz)
+    const target = wl > 0 ? (running ? RUN : WALK) / wl : 0
+    wx *= target
+    wz *= target
+    const acc = st.grounded ? (wl > 0 ? 9 : 11) : 1.6
+    st.vx += (wx - st.vx) * k(acc)
+    st.vz += (wz - st.vz) * k(acc)
+
+    // ---- horizontal move in small sub-steps: solids push, ledges and deep water refuse (when grounded)
+    const ox = st.x, oz = st.z
+    const dist = Math.hypot(st.vx, st.vz) * dt
+    const steps = Math.max(1, Math.ceil(dist / 0.1))
+    for (let i = 0; i < steps; i++) {
+      const mx = (st.vx * dt) / steps, mz = (st.vz * dt) / steps
+      if (Math.abs(mx) + Math.abs(mz) < 1e-7) break
+      if (!tryMove(mx, mz)) {
+        // slide: try deflected directions, shortened by the cosine of the deflection
+        let ok = false
+        for (const a of [0.6, -0.6, 1.2, -1.2]) {
+          const c = Math.cos(a), s = Math.sin(a)
+          if (tryMove((mx * c - mz * s) * c, (mx * s + mz * c) * c)) {
+            ok = true
+            break
+          }
+        }
+        if (!ok) {
+          st.vx *= 0.5
+          st.vz *= 0.5
+          break
+        }
+      }
+    }
+    st.speed = Math.hypot(st.x - ox, st.z - oz) / Math.max(dt, 1e-4)
+
+    // ---- vertical: jump (buffered), gravity, landing
+    const nowS = performance.now() / 1000
+    if (st.grounded && input && nowS - st.jumpAt < 0.15) {
+      st.jumpAt = -9
+      st.grounded = false
+      st.vy = JUMP_V
+    }
+    if (st.grounded) {
+      const g = surfaceAt(st.x, st.z, st.y + STEP_UP)
+      if (g.h < st.y - STEP_DOWN) st.grounded = false
+      else (st.y = g.h), (st.ground = g)
+      st.airT = 0
+    }
+    if (!st.grounded) {
+      const prevY = st.y
+      st.vy -= GRAVITY * dt
+      st.y += st.vy * dt
+      st.airT += dt
+      const g = surfaceAt(st.x, st.z, prevY + 0.05)
+      if (st.vy <= 0 && st.y <= g.h) {
+        rig.land = Math.max(rig.land, THREE.MathUtils.clamp(-st.vy / 13, 0.2, 1))
+        st.y = g.h
+        st.vy = 0
+        st.grounded = true
+        st.ground = g
+      }
+      // fell off the island: catch the explorer before the clouds do
+      if (st.y < -26 || st.airT > 3.2) respawnTo(st.safe.x, st.safe.z, t)
+    }
+    st.renderY = st.grounded ? st.renderY + (st.y - st.renderY) * k(22) : st.y
+    // remember a safe spot to return to
+    if (st.grounded && !st.ground.deep && t - st.safeAt > 0.3 && !((st.ground.kind === 'upper' || st.ground.kind === 'lower' || st.ground.kind === 'village') && nearEdge(st.x, st.z, 0.9))) {
+      st.safe.x = st.x
+      st.safe.z = st.z
+      st.safeAt = t
+    }
+
+    // ---- facing: movement direction in third person, view direction in first
+    const want = st.mode === 'first' ? st.camYaw : st.speed > 0.25 ? Math.atan2(st.vx, st.vz) : st.yaw
+    st.yaw += angDiff(st.yaw, want) * k(st.mode === 'first' ? 16 : 10)
+    const yawRate = angDiff(st.prevYaw, st.yaw) / Math.max(dt, 1e-4)
+    st.prevYaw = st.yaw
+
+    // ---- character
+    rig.root.position.set(st.x, st.renderY, st.z)
+    rig.root.rotation.y = st.yaw
+    animateSamurai(rig, { speed: st.speed, grounded: st.grounded, vy: st.vy, yawRate, t }, dt)
+    Object.assign(player, { yaw: st.yaw, grounded: st.grounded, speed: st.speed, surface: st.ground.kind })
+    player.pos.set(st.x, st.y, st.z)
+
+    // ---- camera
+    let hidden = false
+    if (exploring) {
+      const desired = st.tmpV, q = st.tmpQ
+      const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch)
+      const lx = Math.sin(st.camYaw) * cp, ly = -sp, lz = Math.cos(st.camYaw) * cp
+      lookQuat(st.camYaw, st.pitch, q)
+      if (st.mode === 'third') {
+        st.pivot.x += (st.x - st.pivot.x) * k(14)
+        st.pivot.z += (st.z - st.pivot.z) * k(14)
+        st.pivot.y += (st.renderY + 1.5 - st.pivot.y) * k(st.grounded ? 10 : 6)
+        st.zoomS += (st.zoom - st.zoomS) * k(8)
+        // pull in when something blocks the view, ease back out when it clears
+        const free = cameraRay(st.pivot.x, st.pivot.y, st.pivot.z, -lx, -ly, -lz, st.zoomS)
+        st.camDist += (free - st.camDist) * k(free < st.camDist ? 30 : 3.5)
+        desired.set(st.pivot.x - lx * st.camDist, st.pivot.y - ly * st.camDist, st.pivot.z - lz * st.camDist)
+        hidden = st.camDist < 0.65
+      } else {
+        // eye height with a light step bob and the landing dip
+        const bob = Math.sin(rig.phase * 2) * 0.022 * THREE.MathUtils.smoothstep(st.speed, 0.2, 2)
+        desired.set(st.x + Math.sin(st.yaw) * 0.1, st.renderY + 1.6 + bob - rig.land * 0.2, st.z + Math.cos(st.yaw) * 0.1)
+        hidden = true
+      }
+      if (st.trans < 1) {
+        st.trans = Math.min(1, st.trans + dt / st.transDur)
+        const e = THREE.MathUtils.smootherstep(st.trans, 0, 1)
+        cam.position.lerpVectors(st.from.pos, desired, e)
+        cam.quaternion.slerpQuaternions(st.from.quat, q, e)
+        cam.fov = st.from.fov + (FOV[st.mode] - st.from.fov) * e
+        cam.updateProjectionMatrix()
+      } else {
+        cam.position.copy(desired)
+        cam.quaternion.copy(q)
+      }
+      st.camPos.copy(cam.position)
+      st.camQuat.copy(cam.quaternion)
+    } else if (Math.abs(cam.fov - FOV.free) > 0.01) {
+      cam.fov += (FOV.free - cam.fov) * k(4)
+      cam.updateProjectionMatrix()
+    }
+    updateSamuraiLook(rig, hidden)
+  }, 0.5)
+
+  /** One collision-checked horizontal step. */
+  function tryMove(mx: number, mz: number) {
+    const p = st.p
+    p.x = st.x + mx
+    p.z = st.z + mz
+    pushOut(p, st.y + 0.05, CHAR_H - 0.05)
+    if (st.grounded) {
+      const g = surfaceAt(p.x, p.z, st.y + STEP_UP)
+      if (g.h === -Infinity || g.h < st.y - STEP_DOWN || (g.deep && !st.ground.deep)) return false
+      st.y = g.h
+      st.ground = g
+    }
+    st.x = p.x
+    st.z = p.z
+    return true
+  }
+
+  return <primitive object={rig.root} />
+}

@@ -1,0 +1,72 @@
+import { useSyncExternalStore } from 'react'
+import { explore, getSnapshot, MODE_LABEL, setGuide, setMode, subscribe, type CamMode } from '../explore/store'
+
+const ICON: Record<CamMode, string> = {
+  first: 'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  third: 'M12 4a2.6 2.6 0 1 0 0 5.2A2.6 2.6 0 0 0 12 4zM7 20l1.6-6.5L12 11l3.4 2.5L17 20M9 13l-3 2M15 13l3 2',
+  free: 'M12 3l3 3h-2v4h4V8l3 3-3 3v-2h-4v4h2l-3 3-3-3h2v-4H7v2l-3-3 3-3v2h4V6H9z',
+}
+const KEYS: [string, string[]][] = [
+  ['Move', ['W', 'A', 'S', 'D']],
+  ['Run', ['Shift']],
+  ['Jump', ['Space']],
+  ['Look', ['Mouse']],
+  ['Camera', ['V']],
+  ['Release', ['Esc']],
+  ['Return', ['R']],
+]
+
+export function ExploreUI() {
+  const s = useSyncExternalStore(subscribe, getSnapshot)
+  const exploring = s.mode !== 'free'
+  return (
+    <>
+      <nav className="mode-switch" aria-label="Camera mode">
+        {(['first', 'third', 'free'] as CamMode[]).map((m) => (
+          <button
+            key={m}
+            className={s.mode === m ? 'active' : ''}
+            aria-pressed={s.mode === m}
+            title={MODE_LABEL[m] + ' (V cycles)'}
+            onClick={(e) => {
+              setMode(m)
+              e.currentTarget.blur() // keep Space for jumping, not for re-pressing the button
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d={ICON[m]} />
+            </svg>
+            <span>{MODE_LABEL[m]}</span>
+          </button>
+        ))}
+      </nav>
+      {exploring &&
+        (s.guide ? (
+          <aside className="explore-guide" aria-label="Explore controls">
+            <header>
+              <span className="dot" aria-hidden />
+              <span>Exploring · {MODE_LABEL[s.mode]}</span>
+              <button className="close" onClick={() => setGuide(false)} aria-label="Hide controls" title="Hide controls">×</button>
+            </header>
+            <dl>
+              {KEYS.map(([label, keys]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{keys.map((k) => <kbd key={k}>{k}</kbd>)}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="guide-actions">
+              <button onClick={() => (explore.req.respawn = true)}>Return to start</button>
+              <button onClick={() => setMode('free')}>Free camera</button>
+            </div>
+          </aside>
+        ) : (
+          <button className="guide-pill" onClick={() => setGuide(true)} aria-label="Show explore controls">
+            <span className="dot" aria-hidden /> Exploring · controls
+          </button>
+        ))}
+      <div className="veil" aria-hidden />
+    </>
+  )
+}
