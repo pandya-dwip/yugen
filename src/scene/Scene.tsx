@@ -2,13 +2,13 @@
 import { useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CameraControls } from '@react-three/drei'
-import { AtmosphereController, LightingController, PostFX, TimeController } from '../env/Controllers'
+import { AtmosphereController, LightingController, PostFX, TimeController, warm } from '../env/Controllers'
 import { Atmosphere } from './Atmosphere'
 import { Island } from './Island'
 import { Water } from './Water'
-import { Bamboo, Flowers, Garden, Grass, Shrubs, Trees, Undergrowth } from './Vegetation'
+import { Bamboo, Flowers, Grass, Shrubs, Trees, Undergrowth } from './Vegetation'
 import { Sakura } from './Sakura'
-import { House, Hut } from './Architecture'
+import { Homes } from './Architecture'
 import { LanternLights, Props } from './Props'
 import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
@@ -22,7 +22,7 @@ function SceneReady({ onReady }: { onReady?: () => void }) {
   const frames = useRef(0)
   const fired = useRef(false)
   useFrame(() => {
-    if (fired.current || !onReady) return
+    if (fired.current || !onReady || !warm.done) return
     frames.current += 1
     if (frames.current >= 2) {
       fired.current = true
@@ -69,10 +69,8 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       <Bamboo />
       <Trees />
       <Sakura />
-      <House />
-      <Hut />
+      <Homes />
       <Village />
-      <Garden />
       <Props />
       <LanternLights />
       <Atmosphere />

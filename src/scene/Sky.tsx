@@ -233,7 +233,7 @@ export function DistantIsles() {
     ].map((it) => ({ ...it, ph: r() * 6 }))
     return { geo, isles }
   }, [])
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, emissiveIntensity: 0.35 }), [])
+  const mat = useMemo(() => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissiveIntensity: 0.35 }), [])
   useFrame(() => {
     const t = windTime.value
     ref.current.children.forEach((c, i) => (c.position.y = isles[i].y + Math.sin(t * 0.2 + isles[i].ph) * 0.8))

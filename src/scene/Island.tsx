@@ -2,16 +2,15 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { noise3, rng } from '../lib/noise'
+import { noise3, rng, smoothstep } from '../lib/noise'
 import { groundTexture, type GroundBounds } from '../lib/textures'
 import { mergeGeometries, rockGeometry, taperedTube } from '../lib/geometry'
-import { addWind } from '../lib/wind'
+import { Cards, leafMaterial } from '../lib/foliage'
 import { patchRock } from '../lib/rockShader'
 import { injectFog } from '../env/heightFog'
 import { rockDetail } from '../lib/textures'
-import { bodyRadius, heightAt, LEVELS, lower, radialT, rockOffset, sanctuary, upper, village, type Level } from './world'
+import { cliffOf, heightAt, LEVELS, radialT, sanctuary, spurDrop, upper, village, wallRadius, type Level } from './world'
 import { paintDistrictExtras, paintUpperExtras, paintLowerExtras, paintVillageExtras } from './groundExtras'
-import { VILLAGE_RIVER_ANGLE } from './village'
 
 const FIXED: Partial<Record<Level['name'], GroundBounds>> = {
   upper: { minX: -12.5, minZ: -12.5, size: 25 },
@@ -39,8 +38,9 @@ function topGeometry(L: Level, B: GroundBounds) {
         y = heightAt(L, x, z)
       } else {
         const e = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R)
-        r = R + (i === NR + 1 ? 0.14 : 0.1)
-        y = e - (i === NR + 1 ? 0.12 : 0.5)
+        const rag = noise3(Math.cos(a) * R * 1.1, L.seed, Math.sin(a) * R * 1.1)
+        r = R + (i === NR + 1 ? 0.1 + rag * 0.1 : 0.06 + rag * 0.08)
+        y = e - (i === NR + 1 ? 0.1 : 0.22 + rag * 0.62)
       }
       const x = L.cx + Math.cos(a) * r, z = L.cz + Math.sin(a) * r
       pos.push(x, y, z)
@@ -60,28 +60,40 @@ function topGeometry(L: Level, B: GroundBounds) {
   return g
 }
 
+/** A coarse body, drawn into the shadow map only: islands shade each other without re-drawing all their rock. */
+function shadeGeometry(L: Level) {
+  const NS = 40, NV = 8, pos: number[] = [], idx: number[] = []
+  for (let j = 0; j <= NS; j++) for (let i = 0; i <= NV; i++) {
+    const a = (j / NS) * TAU, d = (i / NV) * L.depth * 0.8, r = i === NV ? 0 : Math.max(0, (i ? wallRadius(L, a, d) : L.radius(a)) - 0.4)
+    pos.push(L.cx + Math.cos(a) * r, L.topY - 0.5 - d, L.cz + Math.sin(a) * r)
+    if (j < NS && i < NV) { const q = j * (NV + 1) + i, b = q + NV + 1; idx.push(q, b, q + 1, q + 1, b, b + 1) }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  return g
+}
+const casterMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
+
 function bodyGeometry(L: Level) {
-  const NS = 220, NV = 64
+  const NS = L.span > 14 ? 260 : 200, NV = 60, cliff = cliffOf(L)
   const pos: number[] = [], idx: number[] = []
-  const tipR = rng(L.seed)
-  const tipX = (tipR() - 0.5) * 2.5, tipZ = (tipR() - 0.5) * 2.5
-  for (let i = 0; i <= NV; i++) {
-    const v = i / NV
-    const d = Math.pow(v, 1.25) * L.depth
-    for (let j = 0; j <= NS; j++) {
-      const a = (j / NS) * TAU
-      const R = L.radius(a)
-      const y0 = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R) - 0.22
-      let r = i === 0 ? R - 0.02 : bodyRadius(L, a, d) + rockOffset(L, a, d)
-      r = Math.max(0, r * (1 - Math.pow(v, 6)))
-      const sway = v * v
-      pos.push(L.cx + Math.cos(a) * r + tipX * sway, y0 - d, L.cz + Math.sin(a) * r + tipZ * sway)
+  for (let j = 0; j <= NS; j++) {
+    // one column per direction: turf lip → soil → cliff → belly, with the hanging spurs added below the cliff
+    const a = (j / NS) * TAU, R = L.radius(a)
+    const y0 = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R) - 0.22
+    for (let i = 0; i <= NV; i++) {
+      const v = i / NV, d = Math.pow(v, 1.12) * L.depth * 0.86, t = d / L.depth
+      let r = i === 0 ? R - 0.02 : wallRadius(L, a, d)
+      r = Math.max(0, r) * (1 - Math.pow(v, 9))
+      const x = L.cx + Math.cos(a) * r, z = L.cz + Math.sin(a) * r
+      pos.push(x, y0 * (1 - v * v) + L.topY * v * v - d - spurDrop(L, x, z) * smoothstep(cliff * 0.9, cliff + 0.3, t), z)
     }
   }
-  for (let i = 0; i < NV; i++)
-    for (let j = 0; j < NS; j++) {
-      const a = i * (NS + 1) + j, b = a + NS + 1
-      idx.push(a, a + 1, b, b, a + 1, b + 1)
+  for (let j = 0; j < NS; j++)
+    for (let i = 0; i < NV; i++) {
+      const a = j * (NV + 1) + i, b = a + NV + 1
+      idx.push(a, b, a + 1, a + 1, b, b + 1)
     }
   let g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -89,108 +101,93 @@ function bodyGeometry(L: Level) {
   g = g.toNonIndexed()
   g.computeVertexNormals()
 
-  // per-face colours: soil band, warm strata, moss on ledges, cooler and darker toward the tip
+  // per-face colours: dark topsoil, ochre subsoil, then alternating beds of rock, moss on the shelves, cooler toward the tips
   const p = g.attributes.position as THREE.BufferAttribute
   const nr = g.attributes.normal as THREE.BufferAttribute
   const cols = new Float32Array(p.count * 3)
-  const soil = new THREE.Color('#5e4430'), rockA = new THREE.Color('#8b7563'), rockB = new THREE.Color('#9a958c')
-  const rockC = new THREE.Color('#6d6159'), moss = new THREE.Color('#58782f'), deep = new THREE.Color('#4a4f5e')
-  const c = new THREE.Color()
+  const top = new THREE.Color('#4b3626'), sub = new THREE.Color('#8a6a48')
+  const beds = ['#8f8378', '#a89a86', '#776d66', '#b0a088', '#857a70', '#96806a'].map((h) => new THREE.Color(h))
+  const moss = new THREE.Color('#56702f'), deep = new THREE.Color('#5a6070'), c = new THREE.Color()
   for (let i = 0; i < p.count; i += 3) {
     const y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3
     const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3
     const z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3
     const ny = (nr.getY(i) + nr.getY(i + 1) + nr.getY(i + 2)) / 3
-    const d = L.topY - y
-    const v = Math.min(1, d / L.depth)
-    const n = noise3(x * 0.35, y * 0.5, z * 0.35)
-    const band = Math.sin(y * 1.9 + n * 2.5) * 0.5 + 0.5
-    c.copy(rockA).lerp(rockB, n).lerp(rockC, band * 0.45)
-    if (d < 0.9) c.lerp(soil, 1 - d / 0.9)
-    const mossy = Math.max(0, ny - 0.15) * 1.6 + (d < 2.5 ? (1 - d / 2.5) * 0.45 * noise3(x, y * 2, z) : 0)
+    const n = noise3(x * 0.35, y * 0.5, z * 0.35), a = Math.atan2(z - L.cz, x - L.cx), R = L.radius(a)
+    const d = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R) - y, v = Math.min(1, d / L.depth)
+    // beds dip gently across the island and wander with the noise
+    const s = y * 0.85 + (x + z) * 0.05 + n * 1.7, k = Math.floor(s), q = smoothstep(0.72, 1, s - k), m = beds.length
+    c.copy(beds[((k % m) + m) % m]).lerp(beds[(((k + 1) % m) + m) % m], q)
+    const soil = 0.55 + noise3(x * 0.8, 2, z * 0.8) * 0.9 // the soil hangs lower in some places
+    if (d < soil + 0.7) c.lerp(sub, 1 - smoothstep(soil * 0.7, soil + 0.7, d))
+    if (d < soil) c.lerp(top, 1 - smoothstep(soil * 0.45, soil, d))
+    const wet = noise3(x * 0.5 + 9, y * 0.12, z * 0.5) // damp streaks run down the face
+    if (wet > 0.62) c.multiplyScalar(1 - (wet - 0.62) * 0.9)
+    const mossy = Math.max(0, ny - 0.1) * 1.8 + (d < 4 ? (1 - d / 4) * 0.7 * Math.max(0, noise3(x * 0.8, y * 0.5, z * 0.8) - 0.35) : 0)
     c.lerp(moss, Math.min(0.85, mossy))
-    c.lerp(deep, v * 0.55)
-    c.multiplyScalar(0.92 + noise3(x * 2.1, y * 2.1, z * 2.1) * 0.16)
-    for (let k = 0; k < 3; k++) c.toArray(cols, (i + k) * 3)
+    c.lerp(deep, v * 0.4)
+    c.multiplyScalar(0.94 + noise3(x * 2.1, y * 2.1, z * 2.1) * 0.2)
+    for (let f = 0; f < 3; f++) c.toArray(cols, (i + f) * 3)
   }
   g.setAttribute('color', new THREE.BufferAttribute(cols, 3))
   return g
 }
 
+/** where nothing may hang: waterfalls and the junction of the village with the sanctuary */
+const blocked = (L: Level, a: number, pad = 1) => {
+  const x = L.cx + Math.cos(a) * L.radius(a), z = L.cz + Math.sin(a) * L.radius(a)
+  const end = L.stream[L.stream.length - 1]
+  if (end && Math.hypot(end[0] - x, end[1] - z) < L.streamWidth + pad) return true
+  if (L === upper && Math.abs(a - 0.6) < 0.5) return true // the cliff stairs
+  return L === village && radialT(upper, x, z) < 1.15
+}
+
+/** Roots grip the cliff: each follows the rock face down, forks, and only its tip hangs free. */
 function rootsGeometry() {
   const r = rng(77)
   const parts: THREE.BufferGeometry[] = []
-  const add = (L: Level, count: number, dMin: number, dMax: number, lMin: number, lMax: number, skip?: (a: number) => boolean) => {
-    for (let i = 0; i < count; i++) {
-      const a = r() * TAU
-      if (skip?.(a)) continue
-      const d = dMin + r() * (dMax - dMin)
-      const rr = bodyRadius(L, a, d) + rockOffset(L, a, d) - 0.1
-      const start = new THREE.Vector3(L.cx + Math.cos(a) * rr, L.topY - d, L.cz + Math.sin(a) * rr)
-      const len = lMin + r() * (lMax - lMin)
-      const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
-      const pts = [start]
-      for (let k = 1; k <= 5; k++) {
-        const t = k / 5
-        pts.push(
-          start.clone()
-            .addScaledVector(out, 0.25 * Math.sin(t * 2) + (r() - 0.5) * 0.25)
-            .add(new THREE.Vector3((r() - 0.5) * 0.3, -len * t, (r() - 0.5) * 0.3)),
-        )
+  for (const L of LEVELS) {
+    const n = Math.round(L.span * 2.6)
+    for (let i = 0; i < n; i++) {
+      const a0 = r() * TAU
+      if (blocked(L, a0, 0.6)) continue
+      const deep = r() < 0.25, d0 = deep ? L.depth * (0.2 + r() * 0.2) : 0.15 + r() * 0.5
+      const len = 1.2 + r() * (deep ? 2.2 : 3.6), R = L.radius(a0), y0 = heightAt(L, L.cx + Math.cos(a0) * R, L.cz + Math.sin(a0) * R) - 0.22
+      const run = (a: number, d: number, l: number, rad: number, drift: number) => {
+        const pts: THREE.Vector3[] = [], S = 7
+        for (let k = 0; k <= S; k++) {
+          const t = k / S, dd = d + l * t, aa = a + (drift * t + Math.sin(t * 5 + i) * 0.12 + (r() - 0.5) * 0.08) / R
+          const rr = wallRadius(L, aa, dd) + 0.03 + (k > S - 2 ? (k - S + 2) * 0.09 : 0)
+          pts.push(new THREE.Vector3(L.cx + Math.cos(aa) * rr, y0 - dd, L.cz + Math.sin(aa) * rr))
+        }
+        parts.push(taperedTube(new THREE.CatmullRomCurve3(pts), 14, 5, rad, 0.01))
       }
-      parts.push(taperedTube(new THREE.CatmullRomCurve3(pts), 14, 5, 0.06 + r() * 0.05, 0.008))
+      const drift = (r() - 0.5) * 1.6, rad = 0.05 + r() * 0.07
+      run(a0, d0, len, rad, drift)
+      run(a0 + (drift * 0.35) / R, d0 + len * 0.35, len * (0.4 + r() * 0.4), rad * 0.55, drift + (r() < 0.5 ? 1 : -1) * (0.6 + r() * 0.6))
     }
-  }
-  // upper rim and deeper underside; skip the waterfall's curtain
-  const wf = Math.atan2(10, 2.75)
-  add(upper, 60, 0.3, 2.2, 1.2, 4.2, (a) => Math.abs(a - wf) < 0.12)
-  add(upper, 26, 5, 11, 1.5, 3.5)
-  add(lower, 40, 0.25, 1.6, 0.8, 3.0)
-  // village: skip the junction (inside the upper body) and the river's fall
-  const skipV = (a: number) => Math.abs(a - VILLAGE_RIVER_ANGLE) < 0.1 || radialT(upper, village.cx + Math.cos(a) * village.radius(a), village.cz + Math.sin(a) * village.radius(a)) < 1.15
-  add(village, 70, 0.3, 2.0, 1.0, 3.8, skipV)
-  add(village, 24, 4, 8, 1.4, 3.2, skipV)
-  for (const L of LEVELS.slice(3)) {
-    add(L, Math.round(L.span * 3.2), 0.3, 2.0, 1.0, 3.6)
-    add(L, Math.round(L.span * 1.1), L.depth * 0.3, L.depth * 0.65, 1.2, 3.0)
   }
   return mergeGeometries(parts)!
 }
 
+/** Ivy and moss curtains spilling over the lips, thick in some stretches and absent in others. */
 function vinesGeometry() {
-  // leafy curtains: thin strands with leaf cards hanging from the grassy lips
-  const r = rng(31)
-  const parts: THREE.BufferGeometry[] = []
-  const leaf = new THREE.PlaneGeometry(0.11, 0.075)
-  const wf = Math.atan2(10, 2.75)
+  const r = rng(31), cards = new Cards(), lo = new THREE.Color('#38562a'), hi = new THREE.Color('#86a24e')
   for (const L of LEVELS) {
-    const n = L.veg.vines ?? 100
+    const n = Math.round((L.veg.vines ?? 100) * 1.5)
     for (let i = 0; i < n; i++) {
-      const a = r() * TAU
-      if (L.name === 'upper' && Math.abs(a - wf) < 0.14) continue
-      if (L.name === 'village' && (Math.abs(a - VILLAGE_RIVER_ANGLE) < 0.1 || radialT(upper, L.cx + Math.cos(a) * L.radius(a), L.cz + Math.sin(a) * L.radius(a)) < 1.1)) continue
-      const R = L.radius(a) + 0.08
-      const top = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R) - 0.3
-      const len = 0.4 + Math.pow(r(), 2) * 2.4
-      const x = L.cx + Math.cos(a) * R, z = L.cz + Math.sin(a) * R
-      for (let k = 0; k < len / 0.07; k++) {
-        const y = top - k * 0.07
-        const g = leaf.clone()
-        const m = new THREE.Matrix4().compose(
-          new THREE.Vector3(x + (r() - 0.5) * 0.12 + Math.cos(a) * k * 0.004, y, z + (r() - 0.5) * 0.12 + Math.sin(a) * k * 0.004),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 1.2, -a + Math.PI / 2 + (r() - 0.5), r() * 2)),
-          new THREE.Vector3(1, 1, 1).multiplyScalar(0.7 + r() * 0.7),
-        )
-        g.applyMatrix4(m)
-        const col = new THREE.Color().setHSL(0.24 + r() * 0.07, 0.45 + r() * 0.2, 0.22 + r() * 0.14)
-        const arr = new Float32Array(g.attributes.position.count * 3)
-        for (let q = 0; q < g.attributes.position.count; q++) col.toArray(arr, q * 3)
-        g.setAttribute('color', new THREE.BufferAttribute(arr, 3))
-        parts.push(g)
-      }
+      const a = r() * TAU, R = L.radius(a)
+      if (blocked(L, a, 0.5) || noise3(Math.cos(a) * 3 + L.seed, 1, Math.sin(a) * 3) < 0.36 + r() * 0.12) continue
+      const y0 = heightAt(L, L.cx + Math.cos(a) * R, L.cz + Math.sin(a) * R), len = 0.7 + Math.pow(r(), 1.8) * 3.4, w = 0.42 + r() * 0.5
+      const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), side = new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(w).addScaledVector(out, (r() - 0.5) * 0.3)
+      const c = lo.clone().lerp(hi, r()), nrm = out.clone().add(new THREE.Vector3(0, 0.6, 0)).normalize()
+      cards.strip('ivy', [0, 0.3, 0.65, 1].map((v) => {
+        const d = v * len, rr = v === 0 ? R - 0.05 : Math.max(R + 0.1, wallRadius(L, a, Math.max(0.05, d - 0.2)) + 0.1)
+        return { c: new THREE.Vector3(L.cx + out.x * rr, y0 + 0.02 - d, L.cz + out.z * rr), h: side, n: nrm, v, col: c.clone().multiplyScalar(1 - v * 0.25) }
+      }), r() < 0.5)
     }
   }
-  return mergeGeometries(parts)!
+  return cards.geometry()
 }
 
 /** Painted ground + world-space detail so close-ups never look blurry, and macro tone variation. */
@@ -199,17 +196,39 @@ function groundMaterial(map: THREE.Texture) {
   m.onBeforeCompile = (s) => {
     injectFog(s)
     s.uniforms.uDetail = { value: rockDetail().height }
+    s.uniforms.uDetailN = { value: rockDetail().normal }
     s.vertexShader = 'varying vec3 vGW;\n' + s.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     s.fragmentShader =
-      'uniform sampler2D uDetail;\nvarying vec3 vGW;\n' +
+      'uniform sampler2D uDetail;\nuniform sampler2D uDetailN;\nvarying vec3 vGW;\n' +
       s.fragmentShader.replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         float gd = texture2D(uDetail, vGW.xz * 0.9).r * 0.6 + texture2D(uDetail, vGW.xz * 0.23 + 0.5).r * 0.4;
-        diffuseColor.rgb *= 0.86 + gd * 0.3;`,
+        diffuseColor.rgb *= 0.86 + gd * 0.3;
+        // turf lets go of steep ground: bedded rock shows instead of a stretched lawn
+        vec3 gN = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
+        float steep = smoothstep(0.76, 0.6, gN.y + (gd - 0.5) * 0.35);
+        float side = smoothstep(0.35, 0.65, abs(gN.x) / (abs(gN.x) + abs(gN.z) + 1e-4));
+        if (steep > 0.0) {
+          float hs = mix(texture2D(uDetail, vGW.xy * 0.32).r, texture2D(uDetail, vGW.zy * 0.32).r, side) * 0.6
+                   + mix(texture2D(uDetail, vGW.xy * 1.1).r, texture2D(uDetail, vGW.zy * 1.1).r, side) * 0.4;
+          float bed = vGW.y * 1.25 + hs * 1.6 + (vGW.x + vGW.z) * 0.06;
+          float tone = fract(sin(floor(bed) * 12.9898) * 43758.5453), seam = smoothstep(0.0, 0.14, fract(bed)) * smoothstep(1.0, 0.9, fract(bed));
+          vec3 rock = mix(vec3(0.155, 0.148, 0.135), vec3(0.30, 0.272, 0.228), tone * 0.55 + hs * 0.45) * (0.5 + smoothstep(0.2, 0.62, hs) * 0.6) * (0.74 + seam * 0.26);
+          rock = mix(rock, vec3(0.105, 0.150, 0.045), smoothstep(0.42, 0.72, gN.y + (hs - 0.5) * 0.7) * 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep);
+        }`,
+      ).replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (steep > 0.0) {
+          vec3 na = texture2D(uDetailN, vGW.xy * 0.32).xyz * 2.0 - 1.0, nb = texture2D(uDetailN, vGW.zy * 0.32).xyz * 2.0 - 1.0;
+          vec3 nd = mix(vec3(na.xy, 0.0), vec3(0.0, nb.yx), side);
+          normal = normalize(normal + (viewMatrix * vec4(nd, 0.0)).xyz * steep * 0.9);
+        }`,
       )
   }
-  m.customProgramCacheKey = () => 'ground-detail'
+  m.customProgramCacheKey = () => 'ground-detail-rock'
   return m
 }
 
@@ -220,19 +239,16 @@ export function Island() {
       map: groundTexture(L, boundsOf(L), paintOf(L)),
     }))
     const bodies = LEVELS.map(bodyGeometry)
-    return { tops, bodies, roots: rootsGeometry(), vines: vinesGeometry() }
+    return { tops, bodies, shades: mergeGeometries(LEVELS.map(shadeGeometry)), roots: rootsGeometry(), vines: vinesGeometry() }
   }, [])
 
   const rockMats = useMemo(
-    () => LEVELS.map((L) => patchRock(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 }), { mode: 'radial', center: [L.cx, L.cz], disp: 0.16, scale: 0.32, moss: 0.55 })),
+    () => LEVELS.map((L) => patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'radial', center: [L.cx, L.cz], disp: 0.16, scale: 0.32, moss: 0.55 })),
     [],
   )
   const groundMats = useMemo(() => data.tops.map((t) => groundMaterial(t.map)), [data])
-  const rootMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4b3a2a', roughness: 1 }), [])
-  const vineMat = useMemo(
-    () => addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.09, '1.0', 0.6),
-    [],
-  )
+  const rootMat = useMemo(() => new THREE.MeshLambertMaterial({ color: '#4b3a2a' }), [])
+  const vineMat = useMemo(() => leafMaterial(0.05, '1.0', 0.8), [])
 
   return (
     <group>
@@ -240,9 +256,10 @@ export function Island() {
         <mesh key={i} geometry={t.geo} material={groundMats[i]} receiveShadow />
       ))}
       {data.bodies.map((g, i) => (
-        <mesh key={i} geometry={g} material={rockMats[i]} castShadow receiveShadow />
+        <mesh key={i} geometry={g} material={rockMats[i]} receiveShadow />
       ))}
-      <mesh geometry={data.roots} material={rootMat} castShadow />
+      {data.shades && <mesh geometry={data.shades} material={casterMat} castShadow />}
+      <mesh geometry={data.roots} material={rootMat} />
       <mesh geometry={data.vines} material={vineMat} />
       <FloatingShards />
     </group>
@@ -271,7 +288,7 @@ function FloatingShards() {
     g.computeVertexNormals()
     return { geo: g, items }
   }, [])
-  const shardMat = useMemo(() => patchRock(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }), { mode: 'object', disp: 0.06, scale: 0.8, moss: 0.7 }), [])
+  const shardMat = useMemo(() => patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'object', disp: 0.06, scale: 0.8, moss: 0.7 }), [])
   const m = useMemo(() => new THREE.Matrix4(), [])
   const q = useMemo(() => new THREE.Quaternion(), [])
   const e = useMemo(() => new THREE.Euler(), [])

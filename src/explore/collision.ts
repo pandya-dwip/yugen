@@ -8,7 +8,8 @@ import { clamp, smoothstep } from '../lib/noise'
 import { HOUSE, HOUSE_DIM, houseBase, HUT, HUT_DIM, hutBase } from '../scene/Architecture'
 import { BRIDGE, bridgeDeckY, GROVES, LANTERNS, PLANKS, rockSpots, SHRUBS, TORII, TREES } from '../scene/placements'
 import { SAKURA, SAKURA_POS } from '../scene/Sakura'
-import { TREE_KINDS, type TreeOpts } from '../scene/Vegetation'
+import { TREE_KINDS } from '../scene/Vegetation'
+import type { TreeOpts } from '../scene/trees'
 import { heightAt, LEVELS, lower, radialT, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
 import { villageBuild } from '../scene/village'
 import { districtsBuild } from '../scene/districts'
@@ -44,12 +45,12 @@ const toWorld = (cx: number, cz: number, ry: number, lx: number, lz: number): [n
 ]
 
 function treeProxies(o: TreeOpts, x: number, y: number, z: number, rot: number, out: Solid[], s = 1) {
-  const tr = o.trunkR ?? 0.22
-  out.push({ k: 'c', x, z, r: tr * 1.7 * s + 0.05, y0: y - 0.5, y1: y + o.height * s, cam: true })
+  const tr = o.trunkR
+  out.push({ k: 'c', x, z, r: tr * 1.7 * s + 0.05, y0: y - 0.5, y1: y + o.height * 0.6 * s, cam: true })
   const [lx, lz] = o.lean ?? [0, 0]
   const [cx, cz] = toWorld(x, z, rot, lx * 0.7 * s, lz * 0.7 * s)
   // canopy only stops the camera — walking under a tree is the point
-  out.push({ k: 'o', x: cx, y: y + o.height * 0.95 * s, z: cz, r: (o.spread * 0.75 + o.puffSize * 0.6) * s, y0: 0, y1: 0, cam: true, walk: false })
+  out.push({ k: 'o', x: cx, y: y + o.height * 0.72 * s, z: cz, r: Math.min(o.spread * 0.8, o.height * 0.36) * s, y0: 0, y1: 0, cam: true, walk: false })
 }
 
 let built: { solids: Solid[]; surfs: Surf[] } | undefined

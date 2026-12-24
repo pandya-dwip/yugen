@@ -1,7 +1,7 @@
 // Procedural canvas textures — no image assets are shipped.
 import * as THREE from 'three'
 import { fbm2, noise2, rng } from './noise'
-import { distToPolyline, heightAt, pondDist, type Level } from '../scene/world'
+import { distToPolyline, heightAt, pondDist, radialT, type Level, streamDist } from '../scene/world'
 
 function canvas(w: number, h = w) {
   const c = document.createElement('canvas')
@@ -46,62 +46,53 @@ export const woodTexture = () =>
     return tex(c)
   })
 
-/** Shoji screen: rice paper with a kumiko lattice. */
-export const shojiTexture = () =>
-  once('shoji', () => {
-    const [c, g] = canvas(256, 512)
-    const grd = g.createLinearGradient(0, 0, 0, 512)
-    grd.addColorStop(0, '#fff6e2')
-    grd.addColorStop(1, '#f3e4c4')
-    g.fillStyle = grd
-    g.fillRect(0, 0, 256, 512)
-    const r = rng(4)
-    for (let i = 0; i < 400; i++) {
-      g.fillStyle = `rgba(190,160,110,${r() * 0.05})`
-      g.fillRect(r() * 256, r() * 512, 3 + r() * 10, 2)
-    }
-    g.fillStyle = '#5a3a22'
-    for (let x = 0; x <= 4; x++) g.fillRect(x * 64 - 4, 0, 8, 512)
-    for (let y = 0; y <= 8; y++) g.fillRect(0, y * 64 - 4, 256, 8)
-    g.fillRect(0, 0, 256, 14)
-    g.fillRect(0, 498, 256, 14)
-    g.fillRect(0, 0, 12, 512)
-    g.fillRect(244, 0, 12, 512)
-    g.fillStyle = '#7b5232'
-    g.fillRect(0, 384, 256, 128) // wooden kick-panel at the bottom
-    g.fillStyle = '#4a2e1a'
-    g.fillRect(0, 380, 256, 8)
-    return tex(c, false)
+/** Furrowed bark (u round the trunk, v along it); tinted by vertex colour. */
+export const barkTexture = () =>
+  once('bark', () => {
+    const S = 256, ridge = tileableField(S, 91, 8, 4, true), fine = tileableField(S, 92, 16, 3)
+    const [c, g] = canvas(S)
+    const img = g.createImageData(S, S)
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        // stretch the field along the trunk so furrows run lengthwise
+        const v = 0.42 + ridge[(Math.floor(y / 4) + S / 2) % S * S + x] * 0.62 + (fine[y * S + x] - 0.5) * 0.3
+        const i = (y * S + x) * 4
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255 * Math.min(1, v)
+        img.data[i + 3] = 255
+      }
+    g.putImageData(img, 0, 0)
+    return tex(c)
   })
 
-/** Kawara roof tiles: u runs along the eave, v down the slope. */
+/** Flat tile courses between the modelled half-round rows (v runs down the slope). Neutral grey; tinted per roof. */
 export const roofTexture = () =>
   once('roof', () => {
-    const [c, g] = canvas(256)
-    g.fillStyle = '#3d4a58'
-    g.fillRect(0, 0, 256, 256)
-    for (let x = 0; x < 256; x += 32) {
-      const grd = g.createLinearGradient(x, 0, x + 32, 0)
-      grd.addColorStop(0, '#232c36')
-      grd.addColorStop(0.35, '#55657a')
-      grd.addColorStop(0.6, '#495869')
-      grd.addColorStop(1, '#1e262e')
-      g.fillStyle = grd
-      g.fillRect(x, 0, 32, 256)
+    const S = 256, C = 8, h = S / C, blot = tileableField(S, 71, 5, 4), [c, g] = canvas(S), r = rng(9)
+    for (let row = 0; row < C; row++) {
+      // each course: dark lap line, lit lower lip, tiles of slightly different age
+      for (let i = 0; i < 8; i++) {
+        const t = 132 + r() * 34, x = (i + (row % 2) * 0.5) * 32
+        for (const ox of [0, -S]) {
+          const grd = g.createLinearGradient(0, row * h, 0, (row + 1) * h)
+          grd.addColorStop(0, `rgb(${t * 0.42},${t * 0.42},${t * 0.44})`)
+          grd.addColorStop(0.2, `rgb(${t * 0.82},${t * 0.82},${t * 0.83})`)
+          grd.addColorStop(0.86, `rgb(${t},${t},${t})`)
+          grd.addColorStop(1, `rgb(${t * 1.18},${t * 1.18},${t * 1.17})`)
+          g.fillStyle = grd
+          g.fillRect(x + ox, row * h, 32.5, h + 0.5)
+          g.fillStyle = 'rgba(20,20,24,0.28)'
+          g.fillRect(x + ox, row * h, 1.5, h)
+        }
+      }
     }
-    for (let y = 0; y < 256; y += 32) {
-      g.fillStyle = 'rgba(15,20,26,0.55)'
-      g.fillRect(0, y, 256, 4)
-      g.fillStyle = 'rgba(255,255,255,0.08)'
-      g.fillRect(0, y + 4, 256, 3)
+    const img = g.getImageData(0, 0, S, S)
+    for (let i = 0; i < S * S; i++) {
+      const b = blot[i], lichen = Math.max(0, b - 0.62) * 1.6, k = 0.74 + b * 0.5
+      img.data[i * 4] = img.data[i * 4] * k * (1 - lichen * 0.12)
+      img.data[i * 4 + 1] = img.data[i * 4 + 1] * k * (1 + lichen * 0.1)
+      img.data[i * 4 + 2] = img.data[i * 4 + 2] * k * (1 - lichen * 0.4)
     }
-    const r = rng(9)
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = r() < 0.5 ? 'rgba(110,140,90,0.18)' : 'rgba(0,0,0,0.12)'
-      g.beginPath()
-      g.arc(r() * 256, r() * 256, 1 + r() * 4, 0, 7)
-      g.fill()
-    }
+    g.putImageData(img, 0, 0)
     return tex(c)
   })
 
@@ -172,8 +163,18 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
     const LO = 256, HI = B.size > 30 ? 2048 : 1024
     const [lc, lg] = canvas(LO)
     const img = lg.createImageData(LO, LO)
-    const grassA = [92, 140, 52], grassB = [130, 168, 64], grassC = [64, 112, 50], dry = [160, 160, 80]
-    const sand = [176, 160, 120], mud = [70, 92, 70], deep = [32, 70, 72]
+    const grassA = [92, 118, 54], grassB = [122, 142, 68], grassC = [70, 98, 48], dry = [148, 140, 84], loam = [112, 90, 62]
+    const sand = [164, 148, 114], mud = [84, 88, 62], deep = [44, 62, 56]
+    // heights on the same grid, once; slopes come from neighbouring texels
+    const step = B.size / LO, H = new Float32Array(LO * LO).fill(L.topY)
+    for (let i = 0; i < LO * LO; i++) {
+      const x = B.minX + ((i % LO) + 0.5) * step, z = B.minZ + (Math.floor(i / LO) + 0.5) * step
+      if (radialT(L, x, z) < 1.12) H[i] = heightAt(L, x, z)
+    }
+    const slopeAt = (px: number, py: number) => {
+      const a = Math.max(1, px), b = Math.max(1, py), e = Math.min(LO - 2, a) + b * LO, f = a + Math.min(LO - 2, b) * LO
+      return Math.hypot(H[e + 1] - H[e - 1], H[f + LO] - H[f - LO]) / (2 * step)
+    }
     for (let py = 0; py < LO; py++)
       for (let px = 0; px < LO; px++) {
         const x = B.minX + ((px + 0.5) / LO) * B.size, z = B.minZ + ((py + 0.5) / LO) * B.size
@@ -182,20 +183,25 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         let col = mix(grassC, grassA, Math.min(1, n * 1.6))
         col = mix(col, grassB, Math.max(0, n - 0.55) * 2.2)
         col = mix(col, dry, Math.max(0, n2 - 0.75) * 1.2)
+        // worn turf: bare earth shows through at the rim and on steep banks
+        const rt = radialT(L, x, z), bare = noise2(x * 0.9 + 31, z * 0.9)
+        if (rt > 0.88) col = mix(col, loam, Math.min(0.85, (rt - 0.88) * 6) * Math.min(1, bare * 1.3))
+        if (L.name !== 'mountain' && L.mounds) {
+          const sl = slopeAt(px, py)
+          if (sl > 0.45) col = mix(col, loam, Math.min(0.6, (sl - 0.45) * 1.4) * bare)
+        }
         if (L.veg.tint) col = col.map((v, i) => v * L.veg.tint![i])
         // Mountain River Village: rich mossy green slopes & cool slate/granite cliff strata (no monotonous brown wall!)
         if (L.name === 'mountain') {
-          const h0 = heightAt(L, x, z) - L.topY
-          const gx = (heightAt(L, x + 0.6, z) - heightAt(L, x - 0.6, z)) / 1.2
-          const gz = (heightAt(L, x, z + 0.6) - heightAt(L, x, z - 0.6)) / 1.2
-          const slope = Math.hypot(gx, gz)
+          const h0 = H[py * LO + px] - L.topY
+          const slope = slopeAt(px, py)
           // rich multi-tone moss/emerald turf across slopes and high plateaus
-          const mossTone = mix([54, 96, 44], [98, 138, 56], Math.min(1, n * 1.4))
+          const mossTone = mix([62, 88, 46], [100, 122, 62], Math.min(1, n * 1.4))
           if (h0 > 0.9) col = mix(col, mossTone, Math.min(0.75, (h0 - 0.9) * 0.25))
           // crisp cool-slate & warm-granite layered cliffs ONLY on genuinely steep rock faces
           const cliffNoise = fbm2(x * 0.24 + 5, z * 0.24 + 9, 3) * 0.5 + 0.5
           const strata = Math.sin(h0 * 2.1 + cliffNoise * 3.8) * 0.5 + 0.5
-          const cliffCol = mix([78, 86, 94], [128, 130, 126], strata * 0.65 + n2 * 0.35)
+          const cliffCol = mix([88, 88, 88], [138, 132, 120], strata * 0.65 + n2 * 0.35)
           const rockMask = Math.min(1, Math.max(0, (slope - 0.64) * 2.2) * (0.65 + cliffNoise * 0.55))
           // moss ledges streak gently across rock strata so cliffs look alive and stylized
           const mossStreak = Math.max(0, Math.sin(h0 * 1.4 + n * 4.0) - 0.35) * 0.45
@@ -205,7 +211,7 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         }
         // pond & stream beds
         const pd = pondDist(L, x, z)
-        const sd = distToPolyline(x, z, L.stream) / L.streamWidth
+        const sd = streamDist(L, x, z) / L.streamWidth
         const wet = Math.min(pd, sd)
         if (wet < 1.25) col = mix(col, mud, Math.min(1, (1.25 - wet) * 3) * 0.6)
         if (wet < 1.05) col = mix(col, sand, Math.min(1, (1.05 - wet) * 6))
@@ -229,7 +235,7 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
     const area = (HI / 1024) ** 2
     for (let i = 0; i < 22000 * area; i++) {
       const v = r()
-      g.fillStyle = v < 0.5 ? 'rgba(40,80,30,0.18)' : 'rgba(190,220,120,0.14)'
+      g.fillStyle = v < 0.5 ? 'rgba(48,66,30,0.2)' : 'rgba(186,196,120,0.12)'
       g.fillRect(r() * HI, r() * HI, 1 + r() * 2, 1 + r() * 3)
     }
     // pebbles along water rims
@@ -246,14 +252,7 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
       }
     }
 
-    // tiny flowers painted into the turf
-    const flowerCols = ['#fff7e8', '#ffe07a', '#f7b6c8', '#c9b6f2']
-    for (let i = 0; i < 2600 * area; i++) {
-      g.fillStyle = flowerCols[i % 4]
-      const x = r() * HI, y = r() * HI
-      g.fillRect(x, y, 2, 2)
-    }
-    // paths: soft earth bed, then flagstones
+    // paths: a soft earth bed (stone paths get modelled flagstones on top, see layPath)
     g.lineCap = g.lineJoin = 'round'
     for (const p of L.paths) {
       const stroke = (w: number, col: string) => {
@@ -263,12 +262,12 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         p.pts.forEach(([x, z], i) => (i ? g.lineTo(...toPx(x, z)) : g.moveTo(...toPx(x, z))))
         g.stroke()
       }
-      stroke(p.w * 2.5, 'rgba(90,80,45,0.35)')
-      stroke(p.w * 2, '#a48c62')
-      stroke(p.w * 1.3, '#b39b70')
-      if (p.earth) {
-        // packed earth: worn centre, scattered grit, no flagstones
-        stroke(p.w * 0.7, 'rgba(196,172,128,0.55)')
+      stroke(p.w * 2.5, 'rgba(84,78,44,0.35)')
+      stroke(p.w * 2.1, 'rgba(118,102,68,0.75)')
+      stroke(p.w * 1.6, '#8d7752')
+      {
+        // packed earth: worn centre, scattered grit
+        stroke(p.w * 0.7, 'rgba(166,142,100,0.5)')
         for (let i = 0; i < p.pts.length - 1; i++) {
           const [ax, az] = p.pts[i], [bx, bz] = p.pts[i + 1]
           const len = Math.hypot(bx - ax, bz - az)
@@ -279,27 +278,6 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
             g.fillStyle = `rgba(${k},${k * 0.9},${k * 0.72},0.7)`
             g.fillRect(px, py, 1.5 + r() * 2, 1.5 + r() * 2)
           }
-        }
-        continue
-      }
-      // flagstones
-      for (let i = 0; i < p.pts.length - 1; i++) {
-        const [ax, az] = p.pts[i], [bx, bz] = p.pts[i + 1]
-        const len = Math.hypot(bx - ax, bz - az)
-        for (let d = 0; d < len; d += 0.42) {
-          const t = d / len
-          const x = ax + (bx - ax) * t + (r() - 0.5) * p.w * 0.6
-          const z = az + (bz - az) * t + (r() - 0.5) * p.w * 0.6
-          const [px, py] = toPx(x, z)
-          const k = 140 + r() * 50
-          g.fillStyle = 'rgba(60,50,40,0.45)'
-          g.beginPath()
-          g.ellipse(px + 2, py + 2, (0.16 + r() * 0.08) * s, (0.12 + r() * 0.06) * s, r() * 3, 0, 7)
-          g.fill()
-          g.fillStyle = `rgb(${k},${k * 0.96},${k * 0.88})`
-          g.beginPath()
-          g.ellipse(px, py, (0.15 + r() * 0.08) * s, (0.11 + r() * 0.06) * s, r() * 3, 0, 7)
-          g.fill()
         }
       }
     }

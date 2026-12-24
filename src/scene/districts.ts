@@ -7,7 +7,8 @@ import { taperedTube } from '../lib/geometry'
 import { rng, smoothstep } from '../lib/noise'
 import { mats } from './materials'
 import { dl, dojo, groundBlocks, hamlet, heightAt, hl, LINKS, mansion, ml, sanctuary, sl, spl, spring, type Level, type Link, type V2 } from './world'
-import { BOX, CONE, CYL, CYL6, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
+import { BOX, CONE, CYL, CYL6, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, laundry, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
+import { andon, bucket, eachWall, footing, layPaths, leafBall, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
 import type { TreeKind } from './placements'
 
 type Mat = THREE.Material
@@ -23,16 +24,7 @@ export function site(k: Kit, x: number, z: number, ry: number, hw: number, hd: n
   k.push(x, h + lift, z, ry)
   return h + lift
 }
-/** one shoji panel: paper, kick board, frame and kumiko, on a wall facing local +z */
-export function shoji(k: Kit, x: number, y: number, w: number, h: number, z: number) {
-  const M = mats()
-  k.box(M.shoji, x, y + 0.28, z, w, h - 0.28, 0.03)
-  k.box(M.woodWarm, x, y, z, w, 0.28, 0.04)
-  k.box(M.woodDark, x, y + h - 0.03, z + 0.02, w + 0.04, 0.05, 0.05)
-  for (const s of [-1, 1]) k.box(M.woodDark, x + (s * w) / 2, y, z + 0.02, 0.05, h, 0.05)
-  for (let i = 1; i < 3; i++) k.box(M.woodDark, x - w / 2 + (w * i) / 3, y + 0.28, z + 0.025, 0.022, h - 0.3, 0.025)
-  for (let i = 1; i < 4; i++) k.box(M.woodDark, x, y + 0.28 + ((h - 0.3) * i) / 4, z + 0.025, w, 0.022, 0.025)
-}
+export { shoji }
 /** a stone step whose top sits halfway between the ground and `top`'s floor */
 export function stepStone(k: Kit, x: number, z: number, floor: number, w = 0.9, d = 0.5) {
   const M = mats(), g = k.gy(x, z), top = (g + floor) / 2 + 0.02
@@ -50,10 +42,17 @@ export function hall(k: Kit, o: Hall) {
   const M = mats(), { len, dep, eng, fl, wallH } = o
   const zb = -dep / 2, zw = dep / 2 - eng, zf = dep / 2, zc = (zb + zw) / 2, dr = zw - zb
   const bays = Math.max(2, Math.round(len / 1.8)), bw = len / bays
-  k.box(M.stone, 0, -0.9, 0, len + 0.4, 0.9 + fl - 0.12, dep + 0.4)
-  k.box(M.woodAged, 0, fl - 0.12, (zw + zf) / 2 + 0.05, len + 0.1, 0.12, eng + 0.1)
+  footing(k, len + 0.1, dep + 0.1, fl - 0.3)
+  for (let i = 0, n = Math.round(len / 0.3); i < n; i++) k.box(M.woodAged, -len / 2 + ((i + 0.5) * len) / n, fl - 0.12, (zw + zf) / 2 + 0.05, len / n - 0.015, 0.12, eng + 0.1)
+  k.box(M.dark, 0, fl - 0.34, (zw + zb) / 2 + 0.1, len - 0.1, 0.3, dep - eng + 0.1)
   k.box(M.woodDark, 0, fl - 0.24, zf + 0.05, len + 0.12, 0.12, 0.08)
   k.box(M.plaster, 0, fl, zc, len - 0.06, wallH, dr - 0.06)
+  // boarded wainscot with battens round the back and sides, and the ranma transom over the screens
+  k.box(M.charred, 0, fl - 0.05, zc - 0.03, len, 0.9, dr - 0.1)
+  for (let i = 1, n = Math.round(len / 0.36); i < n; i++) k.box(M.charred, -len / 2 + (i * len) / n, fl - 0.05, zb + 0.01, 0.045, 0.9, 0.05)
+  for (const s of [-1, 1]) for (let i = 1, n = Math.round(dr / 0.36); i < n; i++) k.box(M.charred, (s * len) / 2, fl - 0.05, zb + (i * dr) / n, 0.05, 0.9, 0.045)
+  k.box(M.woodDark, 0, fl + 0.85, zb - 0.01, len, 0.08, 0.1)
+  for (const s of [-1, 1]) k.box(M.woodDark, (s * len) / 2, fl + 0.85, zc, 0.1, 0.08, dr)
   for (let i = 0; i <= bays; i++) {
     const x = -len / 2 + i * bw
     for (const z of [zb, zw]) k.box(M.woodDark, x, fl - 0.1, z, 0.2, wallH + 0.1, 0.2)
@@ -72,6 +71,13 @@ export function hall(k: Kit, o: Hall) {
     }
   }
   k.box(M.woodDark, 0, fl + 2.06, zw + 0.08, len, 0.14, 0.12)
+  for (let i = 0; i < bays; i++) {
+    const cx = -len / 2 + (i + 0.5) * bw, h = Math.min(0.5, wallH - 2.6)
+    k.box(M.washi, cx, fl + 2.22, zw + 0.01, bw - 0.3, h, 0.03)
+    for (let j = 1; j < 9; j++) k.box(M.woodDark, cx - (bw - 0.3) / 2 + (j * (bw - 0.3)) / 9, fl + 2.22, zw + 0.035, 0.022, h, 0.022)
+    // bracket arms from each veranda post
+    if (i) k.box(M.woodDark, -len / 2 + i * bw, fl + wallH - 0.52, zf - 0.12, 0.62, 0.12, 0.13)
+  }
   k.box(M.woodDark, 0, fl + wallH - 0.22, zw + 0.08, len + 0.1, 0.22, 0.14)
   k.box(M.woodDark, 0, fl + wallH - 0.4, zf - 0.12, len + 0.2, 0.24, 0.2)
   k.box(M.woodDark, 0, fl + wallH - 0.22, zb - 0.08, len + 0.1, 0.22, 0.14)
@@ -107,7 +113,7 @@ export function shachi(k: Kit, x: number, y: number, z: number, s = 1) {
 export function azumaya(k: Kit, x: number, z: number, ry: number, s: number, kind: string, tiles: Mat = mats().roof) {
   const M = mats()
   site(k, x, z, ry, s / 2, s / 2, 0.02)
-  k.box(M.stone, 0, -0.6, 0, s + 0.3, 0.72, s + 0.3)
+  footing(k, s + 0.06, s + 0.06, 0.12)
   const p = s / 2 - 0.12
   for (const [px, pz] of [[-p, -p], [p, -p], [-p, p], [p, p]]) {
     k.box(M.woodDark, px, 0.1, pz, 0.14, 2.25, 0.14)
@@ -118,6 +124,14 @@ export function azumaya(k: Kit, x: number, z: number, ry: number, s: number, kin
     k.box(M.woodDark, 0, 2.2, sg * p, s, 0.16, 0.12)
     k.pop()
   }
+  // knee braces, and low lattice rails behind the seats
+  for (const a of [0, 1, 2, 3]) {
+    k.push(0, 0, 0, (a * Math.PI) / 2)
+    for (const sg of [-1, 1]) k.box(M.woodDark, sg * (p - 0.2), 1.92, p, 0.07, 0.42, 0.07, 0, 0, sg * -0.8)
+    k.pop()
+  }
+  railing(k, -p, -p, p, -p, 0.3, 0.72, M.woodDark, false)
+  railing(k, -p, -p, -p, p, 0.3, 0.72, M.woodDark, false)
   k.box(M.woodWarm, 0, 0.52, -p + 0.2, s - 0.5, 0.06, 0.38)
   k.box(M.woodWarm, -p + 0.2, 0.52, 0.1, 0.38, 0.06, s - 0.7)
   for (const bx of [-s / 4, s / 4]) k.box(M.woodDark, bx, 0.12, -p + 0.2, 0.06, 0.4, 0.32)
@@ -259,7 +273,7 @@ function nobori(k: Kit, x: number, z: number, cloth: Mat, ry = 0) {
 function platform(k: Kit, x: number, z: number, w: number, d: number, h: number, ry = 0) {
   const M = mats()
   site(k, x, z, ry, w / 2, d / 2, 0)
-  k.box(M.woodWarm, 0, h - 0.1, 0, w, 0.1, d)
+  for (let i = 0, n = Math.round(w / 0.26); i < n; i++) k.box(M.woodWarm, -w / 2 + ((i + 0.5) * w) / n, h - 0.1, 0, w / n - 0.015, 0.1, d)
   for (const s of [-1, 1]) {
     k.box(M.woodDark, 0, h - 0.3, (s * d) / 2, w + 0.04, 0.2, 0.06)
     k.box(M.woodDark, (s * w) / 2, h - 0.3, 0, 0.06, 0.2, d + 0.04)
@@ -283,24 +297,20 @@ export function paved(k: Kit, x: number, z: number, hw: number, hd: number, rot 
     g.rotate(a)
     g.fillStyle = 'rgba(70,62,52,0.5)'
     g.fillRect(-hw * s - 4, -hd * s - 4, hw * 2 * s + 8, hd * 2 * s + 8)
-    g.fillStyle = '#b6ad9d'
+    g.fillStyle = '#8f8570'
     g.fillRect(-hw * s, -hd * s, hw * 2 * s, hd * 2 * s)
-    g.strokeStyle = 'rgba(95,86,74,0.55)'
-    g.lineWidth = 2
-    for (let u = -hw; u <= hw + 1e-3; u += 0.6) {
-      g.beginPath()
-      g.moveTo(u * s, -hd * s)
-      g.lineTo(u * s, hd * s)
-      g.stroke()
-    }
-    for (let v = -hd; v <= hd + 1e-3; v += 0.45) {
-      g.beginPath()
-      g.moveTo(-hw * s, v * s)
-      g.lineTo(hw * s, v * s)
-      g.stroke()
-    }
     g.restore()
   })
+  // cut slabs in running bond, each bedded a little differently
+  const M = mats(), r = rng(Math.round(hw * 77 + hd * 13 + x * 5)), rows = Math.round((hd * 2) / 0.46), cols = Math.round((hw * 2) / 0.62)
+  k.push(x, 0, z, rot)
+  for (let j = 0; j < rows; j++) for (let i = 0; i <= cols; i++) {
+    const w = (hw * 2) / cols, d = (hd * 2) / rows, a = Math.max(-hw, -hw + (i - (j % 2 ? 0.5 : 0)) * w), b = Math.min(hw, -hw + (i + (j % 2 ? 0.5 : 1)) * w)
+    if (b - a < 0.1) continue
+    const cx = (a + b) / 2, cz = -hd + (j + 0.5) * d
+    k.box(r() < 0.25 ? M.stoneMoss : M.stone, cx, k.gy(cx, cz) - 0.07 + r() * 0.012, cz, b - a - 0.03, 0.1, d - 0.03, 0, (k.gy(cx, cz - 0.2) - k.gy(cx, cz + 0.2)) * -2.4, (k.gy(cx + 0.2, cz) - k.gy(cx - 0.2, cz)) * 2.4)
+  }
+  k.pop()
   k.clearBox(x, z, hw, hd, rot)
 }
 /** paper lantern hanging from a short arm, glowing at night */
@@ -316,6 +326,7 @@ export function hangLantern(k: Kit, x: number, y: number, z: number) {
 // ---------- 1. the mansion estate (local: mansion frame, +x = east toward the sanctuary) ----------
 function mansionEstate() {
   const k = new Kit(mansion), M = mats()
+  layPaths(k, mansion)
   const home = () => k.at(mansion.cx, 0, mansion.cz)
   home()
   // one floor level for the whole house so the verandas run on unbroken around the court
@@ -337,6 +348,8 @@ function mansionEstate() {
     for (const s of [-1, 1]) {
       k.box(M.woodDark, 0, y2 - 0.2, zc + (s * D2) / 2, L2 + 0.1, 0.2, 0.18)
       k.box(M.woodDark, 0, top + 1.25, zc + (s * D2) / 2, L2 + 0.1, 0.12, 0.16)
+      k.box(M.woodDark, 0, top + 1.3, zc + s * (D2 / 2 + 0.26), L2 + 0.3, 0.07, 0.4)
+      railing(k, -L2 / 2 - 0.1, zc + s * (D2 / 2 + 0.42), L2 / 2 + 0.1, zc + s * (D2 / 2 + 0.42), top + 1.37, 0.5, M.lacquerDark, false)
       for (let i = 0; i < 10; i++) {
         k.push(-L2 / 2 + ((i + 0.5) * L2) / 10, top + 1.38, zc + (s * D2) / 2, s > 0 ? 0 : Math.PI)
         shoji(k, -0.42, 0, 0.78, 1.1, 0.06)
@@ -442,6 +455,21 @@ function mansionEstate() {
   // outside: the back garden behind the main hall
   for (const [x, z] of [[-13.2, -4.6], [-13.0, 4.8], [-15.2, 1.6]] as const) okiDoro(k, x, z, 1.0)
   bench(k, -12.8, 1.0, Math.PI / 2, 1.3, true)
+  // east lawns outside the wall: clipped azaleas rolling like clouds, a seat facing the sea of mist
+  for (const s of [-1, 1]) {
+    for (const [x, z, r] of [[9.5, 3.0, 0.5], [9.45, 3.9, 0.62], [9.5, 4.9, 0.46], [9.5, 6.6, 0.52], [9.45, 7.5, 0.6], [13.0, 5.4, 0.72], [13.8, 4.8, 0.5], [13.7, 6.1, 0.46], [13.6, 9.6, 0.6], [12.9, 10.3, 0.48]] as const) {
+      const y = k.gy(x, s * z)
+      leafBall(k, x, y + r * 0.28, s * z, r, r * 0.72)
+      k.solidCirc(x, s * z, r * 0.8, y - 0.4, y + r * 0.8)
+    }
+    bench(k, 14.7, s * 8.0, Math.PI / 2, 1.3, true)
+    okiDoro(k, 14.5, s * 5.6, 0.95)
+    k.bed(12.4, s * 3.0, 0.8, 0.35)
+  }
+  for (const [x, z, r] of [[-12.4, -8.2, 0.7], [-13.2, -9.0, 0.52], [-12.3, 7.8, 0.66], [-13.1, 8.6, 0.5], [-12.4, 9.4, 0.46], [-14.6, 3.2, 0.6], [-15.3, 3.9, 0.45]] as const) {
+    leafBall(k, x, k.gy(x, z) + r * 0.28, z, r, r * 0.72)
+    k.solidCirc(x, z, r * 0.8, k.gy(x, z) - 0.4, k.gy(x, z) + r * 0.8)
+  }
   // bridges of the court: an arched bridge over the pond and a little one over the brook
   bridge(k, { kind: 'long', a: ml(0.4, 2.7), b: ml(1.4, -4.0), arch: 0.5, hw: 0.62, L: mansion })
   bridge(k, { kind: 'foot', a: ml(-3.17, -2.91), b: ml(-1.33, -4.29), arch: 0.2, hw: 0.5, L: mansion })
@@ -452,6 +480,7 @@ function mansionEstate() {
 // ---------- 2. the training grounds (local: dojo frame; the sanctuary bridge arrives from the south) ----------
 function trainingGrounds() {
   const k = new Kit(dojo), M = mats()
+  layPaths(k, dojo)
   const home = () => k.at(dojo.cx, 0, dojo.cz)
   home()
   // the dojo hall: open front bays onto the practice yard
@@ -483,11 +512,11 @@ function trainingGrounds() {
   taiko(k, 4.0, -1.0, -0.6)
   // two raised training platforms flank the entrance
   platform(k, -3.6, 7.3, 2.6, 2.6, 0.42)
-  platform(k, 4.4, 7.0, 2.6, 2.6, 0.42, 0.15)
+  platform(k, 3.9, 6.9, 1.8, 1.8, 0.42, 0.15)
   // archery range on the west: earthen target bank under a roof, a shooting hall facing it
   {
-    k.push(-7.9, k.gy(-7.9, -2.4) - 0.05, -2.4, 0)
-    const w = 3.0
+    k.push(-7.2, k.gy(-7.2, -2.4) - 0.05, -2.4, 0)
+    const w = 2.3
     k.add(M.soil, wedge(w, 1.6, 0.5, 1.9), 0, 0, -0.2)
     k.box(M.woodAged, 0, 0, -1.05, w + 0.2, 2.3, 0.12)
     for (const s of [-1, 1]) for (const z of [-1.0, 0.6]) k.box(M.woodDark, (s * (w + 0.1)) / 2, 0, z, 0.12, 2.35, 0.12)
@@ -495,8 +524,8 @@ function trainingGrounds() {
     gableRoof(k, M.roof, 0, 0, 0, w + 0.2, 1.7, 0.5, 0.35, 0.3, M.woodDark)
     k.pop()
     for (let i = 0; i < 3; i++) {
-      k.box(M.woodDark, -1.0 + i, 0, 0.75, 0.04, 0.5, 0.04)
-      mato(k, -1.0 + i, 0.75, 0.78, 0.3)
+      k.box(M.woodDark, (i - 1) * 0.75, 0, 0.75, 0.04, 0.5, 0.04)
+      mato(k, (i - 1) * 0.75, 0.75, 0.78, 0.29)
     }
     k.solidBox(0, -0.2, w / 2 + 0.2, 0.9, -0.3, 2.5)
     k.solidBox(0, -0.2, w / 2 + 0.4, 1.2, 2.2, 3.0, 0, true, false)
@@ -505,7 +534,7 @@ function trainingGrounds() {
     // shajo: a roofed shooting deck, open to the north
     site(k, -7.4, 5.0, Math.PI, 1.9, 1.2, 0)
     const W = 3.6, D = 2.2, f = 0.4
-    k.box(M.stone, 0, -0.5, 0, W + 0.2, 0.5 + f - 0.08, D + 0.2)
+    footing(k, W, D, f - 0.08)
     k.box(M.woodWarm, 0, f - 0.08, 0, W, 0.08, D)
     k.box(M.woodAged, 0, f, -D / 2 + 0.05, W, 2.3, 0.08)
     for (const s of [-1, 1]) k.box(M.woodAged, (s * W) / 2, f, -D / 4, 0.08, 2.3, D / 2)
@@ -549,12 +578,18 @@ export interface Cottage { W: number; D: number; H: number; p: number; wall: Mat
 /** a small house (local: x along the front, front at +z, y from its base) */
 export function cottage(k: Kit, o: Cottage) {
   const M = mats(), { W, D, H, p } = o, top = p + H
-  k.box(M.stone, 0, -0.6, 0, W + 0.25, 0.6 + p, D + 0.25)
-  k.box(o.wall, 0, p, 0, W, H, D)
-  if (o.band) k.box(o.band, 0, p, 0, W + 0.03, 0.85, D + 0.03)
-  for (const x of [-W / 2, W / 2]) for (const z of [-D / 2, D / 2]) k.box(M.woodDark, x, p - 0.05, z, 0.16, H + 0.05, 0.16)
-  for (const z of [-D / 2, D / 2]) k.box(M.woodDark, 0, top - 0.14, z, W + 0.06, 0.14, 0.1)
-  for (const x of [-W / 2, W / 2]) k.box(M.woodDark, x, top - 0.14, 0, 0.1, 0.14, D + 0.06)
+  footing(k, W + 0.1, D + 0.1, p)
+  if (o.door === 'kura') {
+    // storehouse: thick plaster over a tiled namako base with raised white joints
+    k.box(o.wall, 0, p, 0, W, H, D)
+    k.box(o.band ?? M.roofEdge, 0, p, 0, W + 0.04, 0.95, D + 0.04)
+    eachWall(k, 0, 0, W + 0.04, D + 0.04, p, (len) => {
+      const n = Math.round(len / 0.4)
+      for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) for (const s of [-1, 1]) k.box(M.plaster, -len / 2 + ((i + 0.5) * len) / n, 0.22 + j * 0.44, 0.005, 0.045, 0.56, 0.03, 0, 0, s * 0.75)
+      k.box(M.plaster, 0, 0.93, 0.01, len + 0.04, 0.09, 0.07)
+      k.box(M.plaster, 0, H - 0.2, 0.03, len + 0.12, 0.2, 0.12)
+    })
+  } else timberWalls(k, { W, D, H, y: p, skin: o.wall, board: o.band ?? (o.wall === M.earthWall ? M.woodAged : undefined), boardH: 0.8, rails: [H - 0.45], frontPosts: o.door === 'doma' ? [-1.2, 0.34] : o.door === 'koshi' ? [-1.18, 0.02] : [] })
   // front
   k.push(0, p, D / 2)
   if (o.door === 'doma') {
@@ -564,8 +599,7 @@ export function cottage(k: Kit, o: Cottage) {
     koshi(k, 1.0, 0.85, 0.9, 0.75, 0.02)
   } else if (o.door === 'koshi') {
     koshi(k, -0.6, 0.02, 0.9, 1.9, 0.03)
-    k.box(M.shoji, 0.75, 0.8, 0.02, 0.9, 0.85, 0.04)
-    k.box(M.woodDark, 0.75, 0.75, 0.05, 1.0, 0.06, 0.06)
+    windowPane(k, M.washi, 0.75, 0.8, 0.9, 0.85)
     if (o.cloth) noren(k, o.cloth, -0.6, 2.0, 0.95, 0.12)
   } else if (o.door === 'kura') {
     k.box(M.plaster, 0, 0, 0.08, 1.3, 2.1, 0.16)
@@ -583,12 +617,15 @@ export function cottage(k: Kit, o: Cottage) {
   k.pop()
   for (const s of [-1, 1]) {
     k.push((s * W) / 2, p, 0, (s * Math.PI) / 2)
-    if (o.door !== 'kura') koshi(k, 0, 0.95, 0.75, 0.6, 0.02)
+    if (o.door !== 'kura') {
+      koshi(k, 0, 0.92, 0.75, 0.55, 0.02)
+      if (H > 1.95) pentRoof(k, M.woodAged, 0, 1.56, 0.02, 1.05, 0.36, 0.13)
+    }
     k.pop()
   }
   // roofs
   if (o.roof === 'thatch') {
-    gableRoof(k, M.thatch, 0, top, 0, W, D, 2.2, 0.8, 0.55, M.woodAged)
+    gableRoof(k, M.thatch, 0, top, 0, W, D, 2.2, 0.85, 0.5, M.woodAged)
     const rh = top + 2.2
     k.add(M.thatch, CYL6, 0, rh - 0.08, 0, 0, 0.3, W + 1.1, 0.26, 0, Math.PI / 2)
     k.bar(M.woodDark, -W / 2 - 0.55, 0, W / 2 + 0.55, 0, rh + 0.14, 0.1)
@@ -596,21 +633,19 @@ export function cottage(k: Kit, o: Cottage) {
   } else if (o.roof === 'hip') {
     hipRoof(k, { hw: W / 2 + 0.6, hd: D / 2 + 0.6, h: 1.35, curve: 1.4, lift: 0.16, tile: 0.55 }, 0, top, 0, M.roof)
   } else if (o.roof === 'board') {
-    const h = 0.85, over = 0.55, run = D / 2 + over, drop = (run * h) / (D / 2)
-    gableRoof(k, M.woodAged, 0, top, 0, W, D, h, over, 0.35, M.woodAged)
+    const h = 0.95, over = 0.6, g = gableRoof(k, M.woodAged, 0, top, 0, W, D, h, over, 0.35, M.woodAged)
     const r = rng(W * 100)
-    for (const f of [0.35, 0.75]) for (const s of [-1, 1]) {
-      const z = s * run * f, y = top + h - drop * f
-      k.box(M.woodDark, 0, y + 0.01, z, W + 0.6, 0.05, 0.06)
-      for (let i = 0; i < 4; i++) k.ball(M.stone, -W / 2 + 0.3 + i * ((W - 0.6) / 3) + (r() - 0.5) * 0.2, y + 0.1, z, 0.13, 0.09)
+    for (const f of [0.35, 0.78]) for (const s of [-1, 1]) {
+      const z = s * g.run * f, y = top + g.y(f, 0)
+      k.box(M.woodDark, 0, y + 0.03, z, W + 0.6, 0.05, 0.06)
+      for (let i = 0; i < 5; i++) k.ball(M.stone, -W / 2 + 0.2 + i * ((W - 0.4) / 4) + (r() - 0.5) * 0.2, y + 0.12, z, 0.1 + r() * 0.05, 0.08)
     }
   } else if (o.roof === 'kura') {
     for (const x of [-W / 2 + 0.3, W / 2 - 0.3]) for (const z of [-D / 2 + 0.3, D / 2 - 0.3]) k.box(M.woodDark, x, top, z, 0.12, 0.25, 0.12)
     gableRoof(k, M.roof, 0, top + 0.25, 0, W, D, 1.0, 0.4, 0.35, M.plaster)
-    k.box(M.roofEdge, 0, top + 1.15, 0, W + 0.9, 0.3, 0.32)
   } else {
     k.add(o.wall, wedge(W, D, 0.0, 0.6), 0, top, 0)
-    k.add(M.woodAged, BOX, 0, top + 0.35, 0, 0, W + 0.7, 0.08, D + 0.9, Math.atan2(0.6, D + 0.9))
+    pentRoof(k, M.woodAged, 0, top - 0.02, -D / 2 - 0.45, W + 0.7, D + 1.15, 0.86)
   }
   k.solidBox(0, 0, W / 2 + 0.14, D / 2 + 0.14, -0.6, top + 0.4)
   k.solidBox(0, 0, W / 2 + 0.7, D / 2 + 0.8, top - 0.1, top + (o.roof === 'thatch' ? 2.4 : 1.4), 0, true, false)
@@ -626,7 +661,7 @@ function vegPatch(k: Kit, x: number, z: number, w: number, d: number, ry: number
   const rows = Math.max(2, Math.round(d / 0.45))
   for (let j = 0; j < rows; j++) {
     const zz = -d / 2 + (j + 0.5) * (d / rows)
-    for (let i = 0; i < Math.round(w / 0.36); i++) k.ball(j % 3 === 2 ? M.clothGreen : M.hedge, -w / 2 + 0.2 + i * 0.36, k.gy(-w / 2 + 0.2 + i * 0.36, zz) + 0.12, zz, 0.15 + r() * 0.04, 0.11)
+    for (let i = 0; i < Math.round(w / 0.36); i++) leafBall(k, -w / 2 + 0.2 + i * 0.36, k.gy(-w / 2 + 0.2 + i * 0.36, zz) + 0.12, zz, 0.15 + r() * 0.04, 0.11)
   }
   for (let i = 0; i < 4; i++) k.cyl(M.bamboo, -w / 2 + 0.3 + i * 0.25, y, d / 2 - 0.15, 0.015, 1.3, true, 0, (i % 2 ? 1 : -1) * 0.08)
   k.solidBox(0, 0, w / 2, d / 2, y - 0.5, y + 0.45, 0, false)
@@ -637,6 +672,7 @@ function vegPatch(k: Kit, x: number, z: number, w: number, d: number, ry: number
 }
 function hamletBuild() {
   const k = new Kit(hamlet), M = mats()
+  layPaths(k, hamlet)
   const home = () => k.at(hamlet.cx, 0, hamlet.cz)
   home()
   const houses: [number, number, number, Cottage][] = [
@@ -659,6 +695,18 @@ function hamletBuild() {
   woodpile(k, -8.3, 3.0, 0.4)
   tsukubai(k, 3.9, -1.5, 2.6)
   bench(k, -1.9, 2.6, 0.8, 1.1)
+  // traces of the day: washing between two poles, buckets by the well, pots at the doors, a lamp by the workshop
+  {
+    const x = 3.4, z = -6.4, y = k.gy(x, z)
+    for (const s of [-1, 1]) k.cyl(M.bamboo, x + s * 1.05, k.gy(x + s * 1.05, z) - 0.2, z, 0.035, 2.0, true)
+    laundry(k, x, y + 1.7, z, 1.9, 17)
+  }
+  bucket(k, 1.35, -1.6)
+  bucket(k, -7.0, 1.0)
+  potted(k, 1.6, -2.0, 1, true)
+  potted(k, -2.4, -3.0, 0.9)
+  potted(k, 5.0, 2.7, 1)
+  andon(k, -5.0, k.gy(-5.0, 4.4), 4.4, 0.7)
   bench(k, 2.4, 2.3, -0.4, 1.0, true)
   for (const [x, z, s] of [[-2.2, -1.4, 0.65], [3.1, 1.2, 0.62], [-4.2, 4.8, 0.6]] as const) kasuga(k, x, z, s)
   for (const [x, z] of [[-0.2, 3.3], [5.2, 1.0], [-3.9, -2.4], [0.4, -6.0], [-6.0, 1.9]] as const) okiDoro(k, x, z, 0.8)
@@ -678,9 +726,10 @@ function hamletBuild() {
 // ---------- 4. the scenic sanctuary and its spring crag ----------
 function sanctuaryBuild() {
   const k = new Kit(sanctuary), M = mats()
+  layPaths(k, sanctuary)
   const home = () => k.at(sanctuary.cx, 0, sanctuary.cz)
   home()
-  azumaya(k, 3.6, 0.5, -1.3, 2.3, 'pavilion')
+  azumaya(k, 3.6, 0.5, -1.3, 2.3, 'pavilion', M.roofGreen)
   dryGarden(k, 3.4, -4.3, 2.0, 1.35, -0.25, [[-0.9, 0.2, 0.45], [0.2, -0.3, 0.32], [0.75, 0.35, 0.2], [1.3, -0.2, 0.16], [-0.2, 0.55, 0.14]])
   bench(k, 3.2, -2.55, -0.25, 1.3, true)
   // the grand sakura's lantern and seat
@@ -733,13 +782,14 @@ function sanctuaryBuild() {
 }
 function springBuild() {
   const k = new Kit(spring), M = mats()
+  layPaths(k, spring)
   k.at(spring.cx, 0, spring.cz)
   // a tiny shrine (hokora) where the spring rises, and a sacred rock bound with rope
   site(k, -0.7, -1.6, 0.4, 0.5, 0.45)
   k.box(M.stone, 0, -0.3, 0, 0.95, 0.6, 0.85)
   k.box(M.woodWarm, 0, 0.3, 0, 0.62, 0.55, 0.5)
   k.box(M.lacquer, 0, 0.32, 0.26, 0.5, 0.45, 0.02)
-  gableRoof(k, M.roof, 0, 0.85, 0, 0.62, 0.5, 0.32, 0.22, 0.15)
+  gableRoof(k, M.roofGreen, 0, 0.85, 0, 0.62, 0.5, 0.32, 0.22, 0.15)
   k.solidBox(0, 0, 0.5, 0.45, -0.5, 1.4)
   k.pop()
   {
@@ -868,22 +918,44 @@ function span(k: Kit, s: Span) {
       for (const sd of [-1, 1]) kasuga(k, X(e) + (e ? 0.7 : -0.7), sd * (hw + 0.75), 0.8)
     })
   } else {
-    // stone bridges: slabs (or steps), parapets, a deep keel that reads as an arch springing from both cliffs
-    const stair = s.kind === 'steps', N = stair ? Math.round(len / 0.34) : Math.round(len / 0.9)
+    // stone bridges: a ring of cut voussoirs springing from both cliffs, coursed spandrels, a paved deck and an open balustrade
+    const stair = s.kind === 'steps', N = Math.round(len / (stair ? 0.34 : 0.46)), r = rng(len * 31)
+    const low = (t: number) => Y(t) - 0.62 - 2.3 * Math.pow(1 - Math.sin(Math.PI * t), 1.6)
+    /** a squared stone following the curve f from t0 to t1, its top on the curve */
+    const beam = (mat: Mat, f: (t: number) => number, t0: number, t1: number, z: number, h: number, w: number, lap = 0.02) => {
+      const x0 = X(t0), x1 = X(t1), y0 = f(t0), y1 = f(t1), a = Math.atan2(y1 - y0, x1 - x0)
+      k.box(mat, (x0 + x1) / 2 + (Math.sin(a) * h) / 2, (y0 + y1) / 2 - h / 2 - (Math.cos(a) * h) / 2, z, Math.hypot(x1 - x0, y1 - y0) + lap, h, w, 0, 0, a)
+    }
     for (let i = 0; i < N; i++) {
-      const t = (i + 0.5) / N
-      k.box(i % 4 === 1 ? M.stoneMoss : M.stone, X(t), Y(t) - 0.3, 0, len / N + 0.02, 0.3, hw * 2, 0, 0, stair ? 0 : slope(t))
+      const t = (i + 0.5) / N, split = (i % 2 ? 0.28 : -0.28) * hw
+      for (const [z0, z1] of [[-hw, split], [split, hw]]) {
+        const m = r() < 0.22 ? M.stoneMoss : M.stone, z = (z0 + z1) / 2, w = z1 - z0 - 0.02
+        if (stair) k.box(m, X(t), Y(t) - 0.24, z, len / N + 0.05, 0.24, w)
+        else beam(m, (q) => Y(q) - (i % 3) * 0.004, i / N, (i + 1) / N, z, 0.16, w, -0.015)
+      }
     }
-    const K = Math.round(len / 0.7)
-    for (let i = 0; i < K; i++) {
-      const t = (i + 0.5) / K, dep = 0.35 + 2.3 * Math.pow(1 - Math.sin(Math.PI * t), 1.5)
-      k.box(M.stone, X(t), Y(t) - 0.3 - dep, 0, len / K + 0.03, dep, hw * 2 + 0.36, 0, 0, slope(t))
+    const V = Math.round(len / 0.42), wide = hw * 2 + 0.24
+    for (let i = 0; i < V; i++) {
+      const t0 = i / V, t1 = (i + 1) / V, t = (t0 + t1) / 2, out = (i % 2) * 0.05
+      beam(i % 5 === 2 ? M.stoneMoss : M.stone, (q) => low(q) + 0.3, t0, t1, 0, 0.32 + out, wide + 0.08 + out, 0.0)
+      // spandrel courses between the ring and the deck
+      const top = Y(t) - 0.12, bot = low(t) + 0.2
+      if (top - bot > 0.05) k.box(M.stone, X(t), bot, 0, len / V + 0.02, top - bot, wide - 0.12)
+      for (let y = bot + 0.1, c = 0; y < top - 0.12; y += 0.3, c++) k.box(M.stone, X(t) + (c % 2 ? 0.1 : -0.1), y, 0, len / V - 0.03, Math.min(0.27, top - y), wide - 0.04 + r() * 0.05)
     }
-    const P = Math.round(len / 0.8)
+    const P = Math.max(4, Math.round(len / 1.25)), z0 = hw + 0.08
     for (const sd of [-1, 1]) {
-      for (let i = 0; i < P; i++) {
-        const t = (i + 0.5) / P
-        k.box(M.stoneMoss, X(t), Y(t) - 0.32, sd * (hw + 0.12), len / P + 0.02, 0.95, 0.26, 0, 0, slope(t))
+      const segs = P * 3
+      for (let i = 0; i < segs; i++) {
+        beam(M.stone, (q) => Y(q) + 0.15, i / segs, (i + 1) / segs, sd * z0, 0.42, 0.24)
+        beam(M.stone, (q) => Y(q) + 0.68, i / segs, (i + 1) / segs, sd * z0, 0.11, 0.15)
+        beam(M.stone, (q) => Y(q) + 0.43, i / segs, (i + 1) / segs, sd * z0, 0.07, 0.08)
+      }
+      for (let i = 0; i <= P; i++) {
+        const t = i / P, y = Y(t)
+        k.box(M.stone, X(t), y - 0.1, sd * z0, 0.2, 0.92, 0.2)
+        k.box(M.stoneMoss, X(t), y + 0.82, sd * z0, 0.26, 0.06, 0.26)
+        k.ball(M.stone, X(t), y + 0.95, sd * z0, 0.09, 0.12)
       }
       k.solidSeg(X(0) - 0.05, sd * (hw + 0.12), X(1) + 0.05, sd * (hw + 0.12), 0.14, Math.min(s.ya, s.yb) - 2, Math.max(s.ya, s.yb) + s.bow + 0.7)
     }
@@ -913,7 +985,7 @@ export const DTREES = [
   tree(MP, 'blossom', -3.6, 5.0, 1.0), tree(MP, 'blossom', 6.3, -2.6, 0.85), tree(MP, 'maple', -2.0, -6.5, 0.85),
   tree(MP, 'mapleSmall', 2.0, 5.7, 0.8), tree(MP, 'maple2', -4.6, -4.2, 0.8),
   tree(MP, 'pine2', 12.6, 6.4, 0.95), tree(MP, 'pine', -13.6, -5.4, 1.05), tree(MP, 'pine2', -13.4, 6.2, 1.0),
-  tree(MP, 'blossom', 13.6, -2.4, 0.95), tree(MP, 'maple', -4.0, 13.8, 0.9), tree(MP, 'green', 14.2, 3.0, 0.8),
+  tree(MP, 'blossom', 13.6, -2.4, 0.95), tree(MP, 'maple', -4.0, 13.8, 0.9), tree(MP, 'maple2', 14.6, 11.4, 0.8), tree(MP, 'weeping', 12.6, -10.4, 0.95),
   // training grounds: a few sakura and wind-shaped pines
   tree(DP, 'blossom', 7.6, 4.6, 0.9), tree(DP, 'blossom', -7.4, -6.4, 0.85), tree(DP, 'blossom', -1.6, 8.6, 0.8),
   tree(DP, 'pine', 9.0, -1.4, 0.9), tree(DP, 'pine2', -8.2, -5.2, 0.9),
@@ -922,8 +994,8 @@ export const DTREES = [
   tree(HP, 'blossom', -3.7, 5.6, 0.75),
   // sanctuary: the grand sakura, pine forest, maples
   tree(SP, 'blossom', -4.6, -4.3, 1.9, 0.6), tree(SP, 'pine', -7.6, -3.3, 1.0), tree(SP, 'pine2', -0.4, -7.0, 0.95),
-  tree(SP, 'pine', 7.2, 2.9, 0.9), tree(SP, 'pine2', 1.6, 7.4, 0.85), tree(SP, 'maple', 5.8, -3.6, 0.85), tree(SP, 'maple2', -1.5, 6.6, 0.9),
-  tree(SP, 'pine', -9.0, 2.6, 0.85),
+  tree(SP, 'pine', 7.2, 2.9, 0.9), tree(SP, 'pine2', 1.6, 7.4, 0.85), tree(SP, 'maple', 5.8, -3.6, 0.85), tree(SP, 'weeping', -2.7, 3.5, 1.05),
+  tree(SP, 'cedar', -10.4, 4.4, 0.75), tree(SP, 'cedar', -9.2, 5.8, 0.62), tree(SP, 'maple2', -5.6, 9.2, 0.8),
   // spring crag: two old pines
   tree(RP, 'pine2', -1.7, 1.7, 0.75), tree(RP, 'pine', 2.1, 0.6, 0.6),
 ]
@@ -946,7 +1018,7 @@ const rock = ([L, f]: Pl, x: number, z: number, s: number, sy = 0.7) => ({ L, x:
 export const DROCKS = [
   rock(MP, -12.2, 3.0, 0.5), rock(MP, 13.0, 8.6, 0.6), rock(MP, -6.4, -14.0, 0.45),
   rock(DP, -2.2, 8.0, 0.4), rock(DP, 9.2, 2.6, 0.5, 0.9),
-  rock(HP, -8.6, 0.6, 0.45), rock(HP, 3.2, 7.2, 0.35),
+  rock(HP, -8.3, -1.0, 0.45), rock(HP, 3.2, 7.2, 0.35),
   rock(SP, -1.8, 4.2, 0.55, 0.8), rock(SP, 1.6, 4.9, 0.35), rock(SP, -9.8, 3.6, 0.6), rock(SP, 8.6, 2.6, 0.5),
   rock(RP, 2.2, -1.6, 0.45), rock(RP, -2.6, -1.8, 0.4),
 ]

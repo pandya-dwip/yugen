@@ -124,6 +124,9 @@ export function AtmosphereController() {
 }
 
 /** HDR render → selective-by-luminance bloom (only lanterns, windows, sun glints exceed the threshold) → tone map. */
+/** true once every shader of the world has been compiled; nothing is drawn before that */
+export const warm = { done: false }
+
 export function PostFX() {
   const { gl, scene, camera, size } = useThree()
   const fx = useMemo(() => {
@@ -142,10 +145,22 @@ export function PostFX() {
     fx.composer.setSize(size.width, size.height)
   }, [fx, gl, size])
   useEffect(() => {
-    if (import.meta.env.DEV) Object.assign(window, { __renderFrame: () => fx.composer.render(), __fx: fx })
+    if (import.meta.env.DEV) Object.assign(window, { __renderFrame: () => fx.composer.render(), __fx: fx, warm })
     return () => fx.composer.dispose()
   }, [fx])
+  const started = useRef(false)
   useFrame((_, dt) => {
+    if (!warm.done) {
+      // let the driver compile the whole world's shaders side by side instead of one by one inside the first frame
+      if (!started.current) {
+        started.current = true
+        gl.setRenderTarget(fx.composer.readBuffer) // programs depend on the target's colour space
+        const done = () => void (warm.done = true)
+        gl.compileAsync(scene, camera).then(done, done)
+        gl.setRenderTarget(null)
+      }
+      return
+    }
     // lanterns earn a softer, wider glow at night; daytime bloom is reserved for sun glints
     const lamps = env.u.uLamps.value
     fx.bloom.strength = 0.2 + lamps * 0.32

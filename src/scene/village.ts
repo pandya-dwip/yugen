@@ -3,12 +3,15 @@
 // whole village) and records, from the same calls, collision proxies, walkable surfaces, grass-free ground,
 // ground paint and lantern glows — what you see and what you walk on come from one place.
 import * as THREE from 'three'
-import { mergeGeometries, roofGeometry, taperedTube, type RoofOpts } from '../lib/geometry'
+import { mergeGeometries, taperedTube } from '../lib/geometry'
 import { rng } from '../lib/noise'
 import { mats } from './materials'
+import { andon, barrels, bucket, footing, gableRoof, hedge, hipRoof, flagstone, kanban, kasaGeo, layPaths, koshi, leafBall, machiya, noren, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
 import { groundBlocks, heightAt, upper, VDIR, village, vl, vStairY, VSTAIRS, vYaw, wallRadius, type Level, type V2 } from './world'
 import type { Solid, Surf } from '../explore/collision'
 import type { TreeKind } from './placements'
+
+export { gableRoof, hipRoof, koshi, noren, windowPane }
 
 type Mat = THREE.Material
 type ToPx = (x: number, z: number) => [number, number]
@@ -20,7 +23,7 @@ export const CYL = new THREE.CylinderGeometry(1, 1, 1, 10)
 export const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6)
 export const SPH = new THREE.SphereGeometry(1, 10, 7)
 export const CONE = new THREE.ConeGeometry(1, 1, 6)
-const WHEEL = new THREE.TorusGeometry(1, 0.08, 5, 16)
+const PARASOL = new THREE.ConeGeometry(1, 1, 16, 1, true)
 
 function norm(g: THREE.BufferGeometry) {
   const n = g.index ? g.toNonIndexed() : g.clone()
@@ -182,18 +185,16 @@ export class Kit {
       this.clearBox((ax + bx) / 2, (az + bz) / 2, size * 1.6, len / 2 + 0.2, Math.atan2(bx - ax, bz - az))
       for (let d = gap * 0.4; d < len; d += gap) {
         const t = d / len, [wx, wz] = this.w(ax + (bx - ax) * t + (r() - 0.5) * 0.12, az + (bz - az) * t + (r() - 0.5) * 0.12)
-        const rx = size * (0.85 + r() * 0.35), rz = size * (0.7 + r() * 0.3), rot = r() * 3, k = 150 + r() * 45
+        const sx = size * (0.85 + r() * 0.35), sz = size * (0.7 + r() * 0.3), rot = r() * 3
         this.paints.push((g, toPx, s) => {
           const [px, py] = toPx(wx, wz)
-          g.fillStyle = 'rgba(55,45,35,0.45)'
+          g.fillStyle = 'rgba(70,58,40,0.4)'
           g.beginPath()
-          g.ellipse(px + 3, py + 3, rx * s, rz * s, rot, 0, 7)
-          g.fill()
-          g.fillStyle = `rgb(${k},${k * 0.96},${k * 0.88})`
-          g.beginPath()
-          g.ellipse(px, py, rx * s, rz * s, rot, 0, 7)
+          g.ellipse(px, py, sx * 1.25 * s, sz * 1.25 * s, rot, 0, 7)
           g.fill()
         })
+        const v = new THREE.Vector3(wx, 0, wz).applyMatrix4(new THREE.Matrix4().copy(this.F).invert())
+        flagstone(this, v.x, v.z, sx, sz, rot, Math.floor(r() * 90))
       }
     }
   }
@@ -212,75 +213,11 @@ export class Kit {
   }
 }
 
-// ---------- shared pieces ----------
-const roofCache = new Map<string, ReturnType<typeof roofGeometry>>()
-const roofOf = (o: RoofOpts) => {
-  const k = JSON.stringify(o)
-  if (!roofCache.has(k)) roofCache.set(k, roofGeometry(o))
-  return roofCache.get(k)!
-}
-/** Japanese hip roof (shared generator with the sanctuary house) + rafters, fascia, hips and ridge tiles */
-export function hipRoof(k: Kit, o: RoofOpts, x: number, y: number, z: number, tiles: Mat, ridge = true) {
-  const M = mats(), r = roofOf(o)
-  k.add(tiles, r.surface, x, y, z)
-  k.add(M.rafter, r.surface, x, y - 0.09, z, 0, 0.995, 1, 0.995)
-  k.add(M.woodDark, r.fascia, x, y, z)
-  if (tiles !== M.thatch) k.add(M.roofEdge, r.hips, x, y, z)
-  if (ridge && r.ridgeHalf > 0) {
-    k.box(M.roofEdge, x, y + o.h - 0.02, z, r.ridgeHalf * 2 + 0.2, 0.2, 0.2)
-    for (const s of [-1, 1]) k.box(M.roofEdge, x + s * (r.ridgeHalf + 0.12), y + o.h, z, 0.14, 0.42, 0.22, 0, 0, -s * 0.35)
-  }
-  return r
-}
-/** gable (kirizuma) roof: ridge along local x, `h` above the wall plate at y */
-export function gableRoof(k: Kit, tiles: Mat, x: number, y: number, z: number, len: number, depth: number, h: number, over = 0.45, side = 0.35, gableMat?: Mat) {
-  const M = mats(), hd = depth / 2, run = hd + over, drop = (run * h) / hd, X = len / 2 + side
-  const slope = Math.hypot(run, drop), tile = tiles === M.roof ? 0.75 : 1.2
-  for (const s of [1, -1]) {
-    const p = [[-X, h, 0], [X, h, 0], [X, h - drop, s * run], [-X, h - drop, s * run]]
-    const u = (2 * X) / tile, v = slope / tile, uv = [[0, 0], [u, 0], [u, v], [0, v]]
-    const g = s > 0 ? quad([p[0], p[3], p[2], p[1]], [uv[0], uv[3], uv[2], uv[1]]) : quad(p, uv)
-    k.add(tiles, g, x, y, z)
-    k.add(M.rafter, g, x, y - 0.07, z)
-    k.box(M.woodDark, x, y + h - drop - 0.16, z + s * run, 2 * X, 0.14, 0.06) // fascia
-    for (const sx of [-1, 1]) k.box(M.woodDark, x + sx * X, y + h - drop / 2 - 0.14, z + (s * run) / 2, 0.06, 0.2, slope, 0, Math.atan2(drop, run) * s) // barge
-  }
-  k.box(M.roofEdge, x, y + h - 0.06, z, 2 * X + 0.12, 0.18, 0.24) // ridge
-  if (gableMat) for (const sx of [-1, 1]) {
-    const t = [[sx * len / 2, 0, -hd], [sx * len / 2, 0, hd], [sx * len / 2, h, 0]]
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute([...t[0], ...t[1], ...t[2], ...t[1], ...t[0], ...t[2]], 3))
-    g.computeVertexNormals()
-    k.add(gableMat, g, x, y, z)
-  }
-}
-/** framed window pane on a wall whose outward normal is local +z (pane centre x, bottom y) */
-export function windowPane(k: Kit, pane: Mat, x: number, y: number, w: number, h: number, frame: Mat = mats().woodDark, z = 0.02, bars = 0) {
-  k.box(pane, x, y, z, w, h, 0.05)
-  k.box(frame, x, y - 0.05, z + 0.02, w + 0.14, 0.06, 0.09)
-  k.box(frame, x, y + h, z + 0.02, w + 0.14, 0.06, 0.09)
-  for (const s of [-1, 1]) k.box(frame, x + s * (w / 2 + 0.03), y, z + 0.02, 0.06, h, 0.09)
-  for (let i = 1; i <= bars; i++) k.box(frame, x - w / 2 + (w * i) / (bars + 1), y, z + 0.03, 0.035, h, 0.05)
-}
-/** wooden lattice (koshi) door or window over glowing shoji */
-export function koshi(k: Kit, x: number, y: number, w: number, h: number, z = 0.02) {
-  const M = mats()
-  k.box(M.shoji, x, y, z, w, h, 0.04)
-  for (let i = 0; i <= Math.round(w / 0.09); i++) k.box(M.woodDark, x - w / 2 + (i * w) / Math.round(w / 0.09), y, z + 0.04, 0.028, h, 0.04)
-  k.box(M.woodDark, x, y - 0.04, z + 0.04, w + 0.1, 0.06, 0.08)
-  k.box(M.woodDark, x, y + h, z + 0.04, w + 0.1, 0.06, 0.08)
-}
-export function noren(k: Kit, mat: Mat, x: number, y: number, w: number, z = 0.08) {
-  const n = 3
-  for (let i = 0; i < n; i++) k.box(mat, x - w / 2 + (w / n) * (i + 0.5), y - 0.55, z, w / n - 0.03, 0.55, 0.012)
-  k.bar(mats().woodDark, x - w / 2 - 0.05, z, x + w / 2 + 0.05, z, y + 0.02, 0.02)
-}
-
 // ---------- garden pieces (ground-following; all in the current local frame) ----------
-export type FenceStyle = 'wood' | 'bamboo' | 'hedge' | 'wall' | 'block' | 'slat'
+export type FenceStyle = 'wood' | 'bamboo' | 'hedge' | 'wall'
 export function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed = 1) {
   const M = mats(), r = rng(seed)
-  const H = { wood: 0.85, bamboo: 0.9, hedge: 0.75, wall: 1.05, block: 1.0, slat: 1.0 }[style]
+  const H = { wood: 0.85, bamboo: 0.9, hedge: 0.75, wall: 1.05 }[style]
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], len = Math.hypot(bx - ax, bz - az), ry = Math.atan2(bx - ax, bz - az)
     const n = Math.max(1, Math.round(len / 1.2))
@@ -291,15 +228,12 @@ export function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed =
       const y = Math.min(k.gy(ax + (bx - ax) * t0, az + (bz - az) * t0), k.gy(x, z), k.gy(ax + (bx - ax) * t1, az + (bz - az) * t1)) - 0.04
       gMin = Math.min(gMin, y)
       if (style === 'hedge') {
-        k.box(M.hedge, x, y - 0.1, z, 0.5 + r() * 0.06, H + 0.1 + r() * 0.08, l + 0.06, ry)
+        hedge(k, x, y - 0.1, z, 0.48 + r() * 0.05, H + 0.08 + r() * 0.05, l + 0.02, ry)
       } else if (style === 'wall') {
         k.box(M.stone, x, y - 0.25, z, 0.32, 0.5, l + 0.02, ry)
         k.box(M.plaster, x, y + 0.25, z, 0.24, H - 0.4, l + 0.01, ry)
         k.box(M.roofEdge, x, y + H - 0.15, z, 0.42, 0.1, l + 0.04, ry)
         k.box(M.roofEdge, x, y + H - 0.05, z, 0.16, 0.08, l + 0.04, ry)
-      } else if (style === 'block') {
-        k.box(M.concrete, x, y - 0.2, z, 0.16, H + 0.2, l + 0.01, ry)
-        k.box(M.concreteDark, x, y + H, z, 0.2, 0.05, l + 0.02, ry)
       } else {
         const post = style === 'bamboo' ? M.bamboo : M.woodAged
         k.cyl(post, ax + (bx - ax) * t0, y - 0.2, az + (bz - az) * t0, 0.045, H + 0.25, true)
@@ -311,13 +245,10 @@ export function fence(k: Kit, pts: [number, number][], style: FenceStyle, seed =
             const tt = t0 + ((q + 0.5) * 0.16) / len
             k.box(M.woodAged, ax + (bx - ax) * tt, y, az + (bz - az) * tt, 0.11, H - 0.05 + (q % 2) * 0.05, 0.025, ry)
           }
-        } else {
-          // horizontal slats (modern)
-          for (let q = 0; q < 6; q++) k.box(M.woodPale, x, y + 0.15 + q * 0.15, z, 0.04, 0.09, l, ry)
         }
       }
     }
-    if (style === 'bamboo' || style === 'wood' || style === 'slat') k.cyl(style === 'bamboo' ? M.bamboo : M.woodAged, bx, k.gy(bx, bz) - 0.24, bz, 0.045, H + 0.25, true)
+    if (style === 'bamboo' || style === 'wood') k.cyl(style === 'bamboo' ? M.bamboo : M.woodAged, bx, k.gy(bx, bz) - 0.24, bz, 0.045, H + 0.25, true)
     k.solidSeg(ax, az, bx, bz, style === 'hedge' ? 0.25 : 0.12, gMin - 0.3, gMin + H)
     k.clearBox((ax + bx) / 2, (az + bz) / 2, 0.3, len / 2 + 0.1, ry)
   }
@@ -345,8 +276,8 @@ export function kasuga(k: Kit, x: number, z: number, s = 0.7) {
   k.cyl(M.stone, x, y + 1.24 * s, z, 0.26 * s, 0.12 * s, true)
   k.cyl(M.paper, x, y + 1.36 * s, z, 0.17 * s, 0.38 * s, true)
   for (let i = 0; i < 3; i++) k.box(M.stone, x, y + 1.36 * s, z, 0.4 * s, 0.38 * s, 0.05 * s, (i * Math.PI) / 3)
-  k.add(M.stoneMoss, CONE, x, y + 1.92 * s, z, 0, 0.44 * s, 0.36 * s, 0.44 * s)
-  k.ball(M.stone, x, y + 2.16 * s, z, 0.08 * s)
+  k.add(M.stoneMoss, kasaGeo(), x, y + 1.78 * s, z, 0, 0.46 * s, 0.3 * s, 0.46 * s)
+  k.ball(M.stone, x, y + 2.12 * s, z, 0.075 * s, 0.11 * s)
   k.glow(x, y + 1.55 * s, z, 1.4 * s)
   k.solidCirc(x, z, 0.33 * s, y - 0.3, y + 2.2 * s)
   k.clearBox(x, z, 0.3 * s, 0.3 * s)
@@ -356,7 +287,8 @@ export function okiDoro(k: Kit, x: number, z: number, s = 1) {
   k.box(M.stoneMoss, x, y, z, 0.34 * s, 0.1 * s, 0.34 * s)
   k.box(M.paper, x, y + 0.1 * s, z, 0.2 * s, 0.22 * s, 0.2 * s)
   for (const a of [0, Math.PI / 2]) k.box(M.stone, x, y + 0.1 * s, z, 0.26 * s, 0.22 * s, 0.04 * s, a)
-  k.add(M.stoneMoss, CONE, x, y + 0.42 * s, z, Math.PI / 4, 0.32 * s, 0.2 * s, 0.32 * s)
+  k.add(M.stoneMoss, kasaGeo(), x, y + 0.35 * s, z, 0.5, 0.31 * s, 0.17 * s, 0.31 * s)
+  k.ball(M.stone, x, y + 0.53 * s, z, 0.045 * s, 0.06 * s)
   k.glow(x, y + 0.22 * s, z, 0.8 * s)
   k.solidCirc(x, z, 0.22 * s, y - 0.3, y + 0.55 * s)
 }
@@ -395,30 +327,9 @@ export function well(k: Kit, x: number, z: number) {
   k.cyl(M.rope, x, y + 0.82, z, 0.008, 0.72)
   k.solidCirc(x, z, 0.52, y - 0.3, y + 1.8)
 }
-export function planter(k: Kit, x: number, z: number, w: number, d: number, ry = 0) {
-  const M = mats(), y = k.gy(x, z) - 0.03
-  k.push(x, 0, z, ry)
-  k.box(M.concrete, 0, y, 0, w, 0.45, d)
-  k.box(M.soil, 0, y + 0.4, 0, w - 0.1, 0.06, d - 0.1)
-  for (let i = 0; i < Math.round(w / 0.45); i++) k.ball(M.hedge, -w / 2 + 0.25 + i * 0.45, y + 0.62, 0, 0.26, 0.24)
-  k.solidBox(0, 0, w / 2, d / 2, y - 0.3, y + 0.8, 0, false)
-  k.pop()
-}
-function bike(k: Kit, x: number, z: number, ry: number) {
-  const M = mats(), y = k.gy(x, z)
-  k.push(x, y, z, ry)
-  for (const s of [-1, 1]) k.add(M.lacquerDark, WHEEL, 0, 0.32, s * 0.48, Math.PI / 2, 0.3, 0.3, 0.3)
-  k.box(M.lacquer, 0, 0.32, 0, 0.04, 0.04, 0.9, 0, -0.35)
-  k.box(M.lacquer, 0, 0.32, -0.12, 0.04, 0.5, 0.04)
-  k.box(M.dark, 0, 0.82, -0.18, 0.14, 0.05, 0.24)
-  k.box(M.metal, 0, 0.88, 0.42, 0.5, 0.03, 0.03)
-  k.box(M.metal, 0, 0.6, 0.42, 0.03, 0.3, 0.03)
-  k.pop()
-  k.solidCirc(x, z, 0.35, y - 0.3, y + 1)
-}
-function laundry(k: Kit, x: number, y: number, z: number, len: number, seed: number) {
+export function laundry(k: Kit, x: number, y: number, z: number, len: number, seed: number) {
   const M = mats(), r = rng(seed), cloths = [M.plaster, M.cloth, M.clothOchre, M.plaster, M.clothRed]
-  k.bar(M.metal, x - len / 2, z, x + len / 2, z, y, 0.015)
+  k.bar(M.bamboo, x - len / 2 - 0.15, z, x + len / 2 + 0.15, z, y, 0.02)
   for (let i = 0; i < Math.floor(len / 0.4); i++) {
     const h = 0.35 + r() * 0.35
     k.box(cloths[Math.floor(r() * cloths.length)], x - len / 2 + 0.25 + i * 0.4, y - h, z, 0.3 + r() * 0.08, h, 0.01)
@@ -437,45 +348,38 @@ export function woodpile(k: Kit, x: number, z: number, ry = 0) {
 function ikodate(k: Kit) {
   const M = mats(), W = 5, D = 4, p = 0.3, H1 = 2.45, W2 = 3.8, D2 = 3.2, H2 = 2.2
   const y2 = p + H1 + 0.28
-  k.box(M.stone, 0, -0.8, 0, W + 0.4, 0.8 + p, D + 0.4)
-  k.box(M.charred, 0, p, 0, W, 0.95, D)
-  k.box(M.plaster, 0, p + 0.95, 0, W - 0.04, H1 - 0.95, D - 0.04)
-  for (const [x, z] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2], [-0.4, D / 2], [-0.4, -D / 2]]) k.box(M.woodDark, x, p, z, 0.15, H1, 0.15)
-  k.box(M.woodDark, 0, p + H1 - 0.16, D / 2, W + 0.05, 0.14, 0.1)
-  k.box(M.woodDark, 0, p + H1 - 0.16, -D / 2, W + 0.05, 0.14, 0.1)
+  footing(k, W + 0.16, D + 0.16, p)
+  timberWalls(k, { W, D, H: H1, y: p, skin: M.plaster, board: M.charred, boardH: 0.95, rails: [2.12], frontPosts: [-0.4, 0.45] })
   // front: shoji window, lattice entrance door under a porch
   k.push(0, p, D / 2)
-  windowPane(k, M.shoji, -1.5, 1.0, 1.5, 1.05)
+  windowPane(k, M.washi, -1.5, 1.0, 1.5, 1.05)
   koshi(k, 1.25, 0.05, 1.1, 2.0, 0.03)
   k.pop()
   k.push(W / 2, p, 0, Math.PI / 2)
-  windowPane(k, M.shoji, 0, 1.0, 1.4, 1.0)
+  windowPane(k, M.washi, 0, 1.0, 1.4, 1.0)
   k.pop()
   k.push(-W / 2, p, 0, -Math.PI / 2)
-  windowPane(k, M.glass, -0.8, 1.2, 0.7, 0.7, M.woodDark, 0.02, 1)
-  windowPane(k, M.shoji, 0.8, 1.0, 1.0, 1.0)
+  windowPane(k, M.washi, -0.8, 1.2, 0.7, 0.7)
+  windowPane(k, M.washi, 0.8, 1.0, 1.0, 1.0)
   k.pop()
   k.push(0, p, -D / 2, Math.PI)
-  windowPane(k, M.glass, 0, 1.3, 1.2, 0.7, M.woodDark, 0.02, 2)
+  windowPane(k, M.washi, 0, 1.3, 1.2, 0.7)
   k.pop()
   hipRoof(k, { hw: 0.95, hd: 0.55, h: 0.42, curve: 1.4, lift: 0.12, tile: 0.5 }, 1.25, p + 2.3, D / 2 + 0.55, M.roof, false)
   for (const s of [-1, 1]) k.box(M.woodDark, 1.25 + s * 0.78, 0, D / 2 + 0.95, 0.11, p + 2.3, 0.11)
   k.box(M.stone, 1.25, -0.2, D / 2 + 0.55, 1.2, p + 0.08, 0.6)
   // pent roof wrapping the first floor, then the upper storey and its hip roof
   hipRoof(k, { hw: W / 2 + 0.55, hd: D / 2 + 0.55, h: 1.6, curve: 1.25, lift: 0.1, sMin: 0.6, tile: 0.7 }, 0, p + H1, 0, M.roof, false)
-  k.box(M.roofEdge, 0, p + H1 + 0.38, 0, 4.1, 0.12, 3.1)
-  k.box(M.plaster, 0, y2 - 0.25, 0, W2, H2 + 0.25, D2)
-  for (const [x, z] of [[-W2 / 2, -D2 / 2], [W2 / 2, -D2 / 2], [-W2 / 2, D2 / 2], [W2 / 2, D2 / 2]]) k.box(M.woodDark, x, y2 - 0.25, z, 0.15, H2 + 0.25, 0.15)
-  k.box(M.woodDark, 0, y2 + 0.85, D2 / 2, W2, 0.1, 0.08)
+    timberWalls(k, { W: W2, D: D2, H: H2 + 0.25, y: y2 - 0.25, skin: M.plaster, rails: [], bays: 3, frontPosts: [0] })
   k.push(0, y2, D2 / 2)
-  windowPane(k, M.shoji, -0.9, 0.35, 1.2, 1.1)
-  windowPane(k, M.shoji, 0.9, 0.35, 1.2, 1.1)
-  k.box(M.woodDark, -0.9, 0.25, 0.14, 1.4, 0.05, 0.22) // flower-box rail
-  k.box(M.woodDark, 0.9, 0.25, 0.14, 1.4, 0.05, 0.22)
+  windowPane(k, M.washi, -0.9, 0.35, 1.2, 1.1)
+  windowPane(k, M.washi, 0.9, 0.35, 1.2, 1.1)
+  k.box(M.woodDark, 0, 0.16, 0.14, W2 - 0.2, 0.06, 0.3)
+  railing(k, -W2 / 2 + 0.15, 0.25, W2 / 2 - 0.15, 0.25, 0.22, 0.4, M.woodDark, false)
   k.pop()
   for (const s of [-1, 1]) {
     k.push(s * W2 / 2, y2, 0, s * Math.PI / 2)
-    windowPane(k, M.shoji, 0, 0.45, 1.0, 0.9)
+    windowPane(k, M.washi, 0, 0.45, 1.0, 0.9)
     k.pop()
   }
   hipRoof(k, { hw: W2 / 2 + 0.62, hd: D2 / 2 + 0.62, h: 1.5, curve: 1.6, lift: 0.22, tile: 0.75 }, 0, y2 + H2, 0, M.roof)
@@ -488,135 +392,120 @@ function ikodate(k: Kit) {
   k.paintBox(0, 0, W / 2 + 0.6, D / 2 + 0.6, 'rgba(118,100,70,0.75)', 0, 10)
 }
 
-/** Manshon マンション — four storeys of concrete with deep balconies, rooftop water tank, glass lobby. */
-function manshon(k: Kit) {
-  const M = mats(), W = 5.4, D = 3.6, FH = 2.8, N = 4, p = 0.15, top = p + FH * N
-  k.box(M.concreteDark, 0, -0.6, 0, W + 0.3, 0.6 + p, D + 0.3)
-  k.box(M.concrete, 0, p, 0, W, FH * N, D)
-  for (let f = 1; f < N; f++) k.box(M.concreteDark, 0, p + f * FH - 0.06, 0, W + 0.05, 0.12, D + 0.05)
-  // ground floor: glass lobby with a canopy, two ground units
-  k.push(0, p, D / 2)
-  windowPane(k, M.glass, 0, 0.02, 1.5, 2.2, M.metal, 0.02, 1)
-  k.box(M.concrete, 0, 2.55, 0.6, 2.4, 0.14, 1.2)
-  k.box(M.woodDark, 0, 2.3, 0.04, 1.2, 0.22, 0.04)
-  windowPane(k, M.glass, -1.9, 0.8, 1.15, 1.3, M.metal, 0.02, 1)
-  windowPane(k, M.glass, 1.9, 0.8, 1.15, 1.3, M.metal, 0.02, 1)
-  for (let i = 0; i < 4; i++) k.box(M.metal, -1.1 + (i % 2) * 0.3, 1.0 + Math.floor(i / 2) * 0.28, 0.05, 0.26, 0.24, 0.1) // mailboxes
-  k.pop()
-  // upper floors: balconies with solid parapets, sliding windows, an AC unit, some laundry
-  for (let f = 1; f < N; f++) {
-    const y = p + f * FH
-    k.box(M.concrete, 0, y - 0.02, D / 2 + 0.47, W + 0.1, 0.16, 0.95)
-    k.box(M.concrete, 0, y + 0.14, D / 2 + 0.9, W + 0.1, 0.95, 0.1)
-    k.box(M.concreteDark, 0, y + 1.09, D / 2 + 0.9, W + 0.14, 0.06, 0.14)
-    k.box(M.concreteDark, 0, y + 0.14, D / 2 + 0.47, 0.08, 2.4, 0.9)
-    for (const s of [-1, 1]) k.box(M.concreteDark, s * (W / 2 + 0.02), y + 0.14, D / 2 + 0.47, 0.08, 2.4, 0.95)
-    k.push(0, y, D / 2)
-    for (const s of [-1, 1]) {
-      windowPane(k, M.glass, s * 1.35, 0.15, 1.9, 2.0, M.metal, 0.02, 1)
-      k.box(M.concreteDark, s * 2.3, 0.15, 0.55, 0.5, 0.45, 0.25) // AC unit
-    }
-    if (f % 2) laundry(k, -1.5, 2.1, 0.45, 1.9, f * 7)
-    k.pop()
-    for (const s of [-1, 1]) {
-      k.push(s * W / 2, y, 0, s * Math.PI / 2)
-      windowPane(k, M.glass, 0.5, 1.0, 0.6, 1.0, M.metal)
-      k.pop()
-    }
-    k.push(0, y, -D / 2, Math.PI)
-    for (const x of [-1.85, -0.6, 0.6, 1.85]) windowPane(k, M.glass, x, 1.1, 0.7, 0.9, M.metal)
-    k.pop()
-  }
-  k.push(0, p, -D / 2, Math.PI)
-  for (const x of [-1.85, 1.85]) windowPane(k, M.glass, x, 1.1, 0.7, 0.9, M.metal)
-  k.pop()
-  // roof: parapet, stair house, water tank, antenna
+/** Shōka 商家: the village merchant's house, a broad machiya with a shopfront, sake barrels and a lantern by the door. */
+function shoka(k: Kit) {
+  const M = mats(), W = 5.4, D = 3.6, p = 0.3, H1 = 2.65, H2 = 1.95
+  footing(k, W + 0.14, D + 0.14, p)
+  const top = machiya(k, { W, D, p, H1, H2, roofH: 1.45, skin: M.plaster, board: M.charred, cloth: M.cloth, tiles: M.roof, door: 1, upper: 'mushiko', shop: true })
+  // udatsu: tiled fire walls standing proud at both ends of the upper floor
   for (const s of [-1, 1]) {
-    k.box(M.concrete, 0, top, s * (D / 2 - 0.06), W, 0.55, 0.12)
-    k.box(M.concrete, s * (W / 2 - 0.06), top, 0, 0.12, 0.55, D)
+    k.box(M.plaster, s * (W / 2 + 0.03), p + H1 - 0.1, D / 2 - 0.02, 0.2, H2 - 0.05, 0.62)
+    k.push(s * (W / 2 + 0.03), p + H1 + H2 - 0.16, D / 2 - 0.02, Math.PI / 2)
+    gableRoof(k, M.roof, 0, 0, 0, 0.6, 0.24, 0.16, 0.1, 0.06)
+    k.pop()
   }
-  k.box(M.concrete, -1.4, top, -0.4, 1.5, 2.1, 2.0)
-  k.box(M.concreteDark, -1.4, top + 2.1, -0.4, 1.7, 0.12, 2.2)
-  for (const [x, z] of [[1.0, -0.8], [2.0, -0.8], [1.0, 0.4], [2.0, 0.4]]) k.box(M.metal, x, top, z, 0.08, 1.1, 0.08)
-  k.cyl(M.metal, 1.5, top + 1.1, -0.2, 0.68, 1.2)
-  k.cyl(M.concreteDark, 1.5, top + 2.3, -0.2, 0.72, 0.08)
-  k.cyl(M.metal, -2.2, top, 1.2, 0.03, 2.4)
-  k.box(M.metal, -2.2, top + 2.0, 1.2, 0.9, 0.03, 0.03)
-  k.solidBox(0, 0, W / 2 + 0.15, D / 2 + 0.15, -0.6, top + 2.5)
-  k.solidBox(0, D / 2 + 0.5, W / 2 + 0.1, 0.5, p + FH - 0.1, top, 0, true, false)
-  k.solidBox(0, D / 2 + 0.6, 1.2, 0.6, 2.5, 2.8, 0, true, false)
+  kanban(k, 0.95, p + 2.25, D / 2 + 0.72)
+  barrels(k, -W / 2 + 0.75, k.gy(-W / 2 + 0.75, D / 2 + 1.1), D / 2 + 1.1)
+  andon(k, 0.95, k.gy(0.95, D / 2 + 0.7), D / 2 + 0.7, 0.75)
+  k.box(M.stone, 2.04, -0.25, D / 2 + 0.42, 1.2, 0.25 + p - 0.14, 0.55)
+  k.flat('stone', 2.04, D / 2 + 0.42, 0.6, 0.28, p - 0.14)
+  k.solidBox(0, 0, W / 2 + 0.15, D / 2 + 0.15, -0.6, p + H1 + H2 + 0.5)
+  k.solidBox(-0.7, D / 2 + 0.35, 1.7, 0.3, -0.6, p + 0.45, 0, false)
+  k.solidBox(0, D / 2 + 0.4, W / 2 + 0.1, 0.55, p + H1 - 0.5, p + H1 + 0.3, 0, true, false)
+  k.solidBox(0, -0.17, W / 2 + 0.2, D / 2 + 0.4, p + H1 + H2 - 0.1, top, 0, true, false)
   k.clearBox(0, 0, W / 2 + 0.4, D / 2 + 0.4)
-  k.paintBox(0, 0.6, W / 2 + 0.5, D / 2 + 1.4, 'rgba(176,168,152,0.95)', 0, 4) // paved forecourt
+  k.paintBox(0, 0.6, W / 2 + 0.5, D / 2 + 1.4, 'rgba(158,142,114,0.9)', 0, 5) // swept forecourt
 }
 
-/** Apāto アパート — compact two-storey block, open walkway and external steel stair, shed roof. */
-function apato(k: Kit) {
+/** Chaya 茶屋: a two-storey tea house. The upper floor opens on a deep balcony you can climb to by the side stair. */
+function chaya(k: Kit) {
   const M = mats(), W = 4.4, D = 2.4, FH = 2.5, p = 0.2, top = p + FH * 2, cw = 1.0
-  k.box(M.concreteDark, 0, -0.6, 0.3, W + 0.2, 0.6 + p, D + 1.2)
-  k.add(M.siding, wedge(W, D, FH * 2 + 0.45, FH * 2), 0, p, 0)
-  k.box(M.concreteDark, 0, p + FH - 0.05, 0, W + 0.04, 0.1, D + 0.04)
+  footing(k, W + 0.14, D + 0.14, p)
+  timberWalls(k, { W, D, H: FH, y: p, skin: M.earthWall, board: M.woodAged, boardH: 0.8, rails: [2.0], frontPosts: [-0.55, 1.1] })
+  timberWalls(k, { W, D, H: FH, y: p + FH, skin: M.earthWall, rails: [2.0], frontPosts: [-0.75, 0.75] })
+  k.push(0, p, D / 2)
+  koshi(k, 0.28, 0.04, 1.4, 1.9, 0.03)
+  noren(k, M.clothRed, 0.28, 2.0, 1.45, 0.16)
+  windowPane(k, M.washi, -1.35, 0.85, 1.25, 1.0)
+  windowPane(k, M.washi, 1.65, 0.95, 0.75, 0.85)
+  k.pop()
+  k.push(0, p + FH, D / 2)
+  for (const x of [-1.45, 0, 1.45]) for (const s of [-1, 1]) shoji(k, x + s * 0.32, 0.03, 0.6, 1.9, 0.05)
+  k.pop()
   for (let f = 0; f < 2; f++) {
-    k.push(0, p + f * FH, D / 2)
-    for (const xu of [-1.1, 1.1]) {
-      k.box(M.woodDark, xu - 0.4, 0.02, 0.03, 0.8, 1.95, 0.05)
-      k.box(M.metal, xu - 0.15, 0.95, 0.07, 0.08, 0.04, 0.05)
-      windowPane(k, M.glass, xu + 0.45, 0.95, 0.7, 0.85, M.metal, 0.02, 1)
-      k.box(M.concreteDark, xu + 0.45, 1.85, 0.12, 0.9, 0.05, 0.25)
-    }
-    k.pop()
     k.push(0, p + f * FH, -D / 2, Math.PI)
-    for (const x of [-1.2, 1.2]) windowPane(k, M.glass, x, 1.0, 1.2, 1.0, M.metal, 0.02, 1)
+    for (const x of [-1.35, 0, 1.35]) windowPane(k, M.washi, x, 1.0, 0.85, 0.8)
     k.pop()
-    k.box(M.concreteDark, W / 2 + 0.25, p + f * FH + 1.4, -0.4, 0.45, 0.55, 0.7) // AC units on the side wall
+    k.push(W / 2, p + f * FH, 0, Math.PI / 2)
+    koshi(k, 0, 1.0, 0.7, 0.75)
+    k.pop()
   }
-  // open walkway with a solid parapet, posts, the steel stair up the west side
-  const cy = p + FH
-  k.box(M.concrete, 0, cy - 0.12, D / 2 + cw / 2, W, 0.14, cw)
-  k.box(M.siding, 0, cy + 0.02, D / 2 + cw - 0.05, W, 0.95, 0.06)
-  k.box(M.metal, 0, cy + 0.97, D / 2 + cw - 0.05, W + 0.04, 0.05, 0.08)
-  for (const s of [-1, 1]) k.box(M.metal, s * (W / 2 - 0.08), 0, D / 2 + cw - 0.08, 0.1, cy, 0.1)
-  laundry(k, 0.6, cy + 1.9, D / 2 + 0.25, 1.6, 31)
-  const sx = -W / 2 - 0.48, z0 = -D / 2 + 0.05, z1 = D / 2 + 0.05, steps = 13
+  // the balcony: planked deck on beams and braced posts, balustrade, paper lanterns under its edge
+  const cy = p + FH, zf = D / 2 + cw
+  for (let i = 0; i < Math.round(W / 0.24); i++) k.box(M.woodWarm, -W / 2 + 0.12 + i * 0.24, cy - 0.06, D / 2 + cw / 2, 0.225, 0.08, cw)
+  for (const z of [D / 2 + 0.12, zf - 0.08]) k.box(M.woodDark, 0, cy - 0.22, z, W + 0.1, 0.16, 0.12)
+  for (const x of [-W / 2 + 0.08, -0.55, 1.1, W / 2 - 0.08]) {
+    k.box(M.woodDark, x, cy - 0.2, D / 2 + cw / 2, 0.1, 0.13, cw)
+    k.box(M.woodDark, x, k.gy(x, zf - 0.08) - 0.1, zf - 0.08, 0.12, cy - 0.15 - k.gy(x, zf - 0.08), 0.12)
+    k.box(M.stone, x, k.gy(x, zf - 0.08) - 0.15, zf - 0.08, 0.26, 0.22, 0.26)
+    k.box(M.woodDark, x, cy, zf - 0.08, 0.1, FH - 0.25, 0.1)
+    k.solidCirc(x, zf - 0.08, 0.08, -0.4, top)
+  }
+  k.box(M.woodDark, 0, top - 0.28, zf - 0.08, W + 0.3, 0.16, 0.14)
+  railing(k, -W / 2, zf - 0.05, W / 2, zf - 0.05, cy + 0.02, 0.8)
+  railing(k, W / 2, D / 2 + 0.05, W / 2, zf - 0.05, cy + 0.02, 0.8)
+  for (const x of [-1.4, 0.28, 1.65]) {
+    k.cyl(M.glowPaper, x, cy - 0.62, zf + 0.02, 0.12, 0.3)
+    for (const h of [-0.65, -0.33]) k.cyl(M.lacquerDark, x, cy + h, zf + 0.02, 0.085, 0.04)
+    k.glow(x, cy - 0.47, zf + 0.02, 0.7)
+  }
+  // side stair: open treads between two strings
+  const sx = -W / 2 - 0.48, z0 = -D / 2 + 0.05, z1 = D / 2 + 0.05, steps = 13, slope = -Math.atan2(cy, z1 - z0), run = Math.hypot(z1 - z0, cy)
   for (let i = 0; i < steps; i++) {
     const t = (i + 0.5) / steps
-    k.box(M.lacquerDark, sx, cy * t - 0.04, z0 + (z1 - z0) * t, 0.82, 0.05, (z1 - z0) / steps + 0.02)
+    k.box(M.woodWarm, sx, cy * t - 0.04, z0 + (z1 - z0) * t, 0.82, 0.06, (z1 - z0) / steps + 0.05)
   }
-  for (const s of [-1, 1]) k.box(M.lacquerDark, sx + s * 0.42, cy / 2 - 0.1, (z0 + z1) / 2, 0.05, 0.2, Math.hypot(z1 - z0, cy), 0, -Math.atan2(cy, z1 - z0))
-  k.box(M.concrete, sx, cy - 0.12, D / 2 + cw / 2, 0.9, 0.14, cw)
-  k.box(M.metal, sx - 0.43, cy, D / 2 + cw / 2, 0.04, 1.0, cw)
-  k.box(M.metal, sx - 0.43, cy * 0.625 + 0.85, z0 + (z1 - z0) * 0.625, 0.04, 0.04, Math.hypot(z1 - z0, cy) * 0.75, 0, -Math.atan2(cy, z1 - z0)) // handrail, open at the foot
-  k.box(M.metal, sx - 0.43, 0, z1 + cw - 0.1, 0.08, cy, 0.08)
-  k.add(M.metalRoof, wedge(W + 0.8, D + 1.6, 0.1, 0.1), 0, top + 0.27, 0.25, 0, 1, 1, 1, -Math.atan2(0.45, D))
-  // vending machine and bikes out front
-  k.push(1.75, k.gy(1.75, D / 2 + cw + 0.55), D / 2 + cw + 0.55)
-  k.box(M.lacquer, 0, 0, 0, 0.9, 1.8, 0.7)
-  k.box(M.vend, 0, 0.75, 0.36, 0.76, 0.9, 0.02)
-  k.box(M.dark, 0, 0.2, 0.36, 0.5, 0.18, 0.03)
-  k.solidBox(0, 0, 0.48, 0.38, -0.3, 1.8, 0, false)
-  k.pop()
-  bike(k, -0.4, D / 2 + cw + 0.55, Math.PI / 2 + 0.15)
-  bike(k, 0.25, D / 2 + cw + 0.6, Math.PI / 2 - 0.1)
-  // collision: building, walkway (walkable), stair ramp + landing, rails
+  for (const s of [-1, 1]) k.box(M.woodDark, sx + s * 0.42, cy / 2 - 0.14, (z0 + z1) / 2, 0.07, 0.24, run, 0, slope)
+  k.box(M.woodWarm, sx, cy - 0.06, D / 2 + cw / 2, 0.9, 0.08, cw)
+  for (const z of [z1 + 0.05, zf - 0.08]) {
+    k.box(M.woodDark, sx - 0.42, k.gy(sx - 0.42, z) - 0.15, z, 0.1, cy + 0.95 - k.gy(sx - 0.42, z), 0.1)
+    k.box(M.woodDark, sx, cy - 0.2, z, 0.95, 0.14, 0.1)
+  }
+  railing(k, sx - 0.42, D / 2 + 0.05, sx - 0.42, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
+  railing(k, sx - 0.42, zf - 0.05, -W / 2, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
+  k.box(M.woodDark, sx - 0.43, cy * 0.6 + 0.8, z0 + (z1 - z0) * 0.6, 0.05, 0.06, run * 0.8, 0, slope)
+  hipRoof(k, { hw: W / 2 + 0.75, hd: D / 2 + cw / 2 + 0.6, h: 1.55, curve: 1.45, lift: 0.22, tile: 0.8 }, 0, top, cw / 2, M.roofBrown)
+  // red parasol and bench: tea is served outside
+  {
+    const x = 1.5, z = zf + 0.62, y = k.gy(x, z)
+    k.box(M.clothRed, x, y + 0.42, z, 1.25, 0.03, 0.5)
+    k.box(M.woodWarm, x, y + 0.36, z, 1.2, 0.06, 0.46)
+    for (const s of [-1, 1]) k.box(M.woodDark, x + s * 0.5, y - 0.1, z, 0.07, 0.48, 0.38)
+    k.cyl(M.woodPale, x + 0.72, y - 0.1, z - 0.18, 0.025, 2.0, true)
+    k.add(M.clothRed, PARASOL, x + 0.72, y + 1.82, z - 0.18, 0, 0.85, 0.34, 0.85)
+    k.box(M.lacquerDark, x - 0.25, y + 0.45, z, 0.3, 0.02, 0.2)
+    for (const s of [-1, 1]) k.cyl(M.earthWall, x - 0.25 + s * 0.07, y + 0.47, z, 0.035, 0.06)
+    k.solidBox(x, z, 0.62, 0.26, y - 0.3, y + 0.5, 0, false)
+  }
+  kanban(k, -0.62, p + 2.1, D / 2 + 0.35, 0.7)
+  // collision: building, balcony (walkable), stair ramp + landing, rails
   k.solidBox(0, 0, W / 2 + 0.1, D / 2 + 0.1, -0.6, top + 0.6)
-  k.solidBox(0, 0.25, W / 2 + 0.4, D / 2 + 0.8, top, top + 0.6, 0, true, false)
+  k.solidBox(0, cw / 2, W / 2 + 0.6, D / 2 + cw / 2 + 0.5, top, top + 1.5, 0, true, false)
   k.flat('apato', 0, D / 2 + cw / 2, W / 2, cw / 2, cy + 0.02)
   k.flat('apato', sx, D / 2 + cw / 2, 0.45, cw / 2, cy + 0.02)
   k.ramp('apato', sx, 0.4, z0 - 0.15, 0, z1, cy + 0.02)
-  k.solidSeg(-W / 2 - 0.9, D / 2 + cw - 0.05, W / 2, D / 2 + cw - 0.05, 0.08, cy - 0.2, cy + 1.0)
-  k.solidSeg(W / 2, D / 2, W / 2, D / 2 + cw, 0.08, cy - 0.2, cy + 1.0)
   k.solidSeg(sx - 0.45, z0 + (z1 - z0) * 0.25, sx - 0.45, D / 2 + cw, 0.06, -0.3, cy + 1.0)
-  for (const s of [-1, 1]) k.solidCirc(s * (W / 2 - 0.08), D / 2 + cw - 0.08, 0.08, -0.3, cy)
-  k.solidCirc(sx - 0.43, z1 + cw - 0.1, 0.06, -0.3, cy)
+  k.solidSeg(sx - 0.45, zf - 0.05, -W / 2, zf - 0.05, 0.08, cy - 0.2, cy + 1.0)
   k.clearBox(-0.3, 0.4, W / 2 + 1.0, D / 2 + 1.2)
-  k.paintBox(-0.3, 0.6, W / 2 + 1.1, D / 2 + 1.5, 'rgba(150,140,124,0.9)', 0, 5)
+  k.paintBox(-0.3, 0.6, W / 2 + 1.1, D / 2 + 1.5, 'rgba(150,132,104,0.9)', 0, 6)
 }
 
 /** Nagaya 長屋 — one long timber row of four homes under a single tiled gable, firewalls between them. */
 function nagaya(k: Kit) {
   const M = mats(), U = 4, UW = 1.8, W = U * UW, D = 3.2, H = 2.3, p = 0.22
   const cloths = [M.cloth, M.clothRed, M.clothOchre, M.clothGreen]
-  k.box(M.stone, 0, -0.7, 0, W + 0.3, 0.7 + p, D + 0.3)
-  k.box(M.woodAged, 0, p, 0, W, H, D)
+  footing(k, W + 0.12, D + 0.12, p)
+  timberWalls(k, { W, D, H, y: p, skin: M.earthWall, board: M.woodAged, boardH: 1.0, rails: [], bays: 4, frontPosts: [] })
   k.box(M.woodDark, 0, p + H - 0.15, D / 2, W + 0.05, 0.16, 0.1)
   for (let i = 0; i < U; i++) {
     const x = -W / 2 + UW * (i + 0.5)
@@ -626,25 +515,25 @@ function nagaya(k: Kit) {
     koshi(k, 0.45, 0.8, 0.62, 0.8)
     k.pop()
     k.push(x, p, -D / 2, Math.PI)
-    windowPane(k, M.shoji, 0, 1.0, 0.8, 0.7)
+    windowPane(k, M.washi, 0, 1.0, 0.8, 0.7)
     k.pop()
     // potted plants by each door
     const [px, pz] = [x + 0.12, D / 2 + 0.3]
-    const py = k.gy(px, pz)
-    k.cyl(M.earthWall, px, py - 0.02, pz, 0.14, 0.3)
-    k.ball(M.hedge, px, py + 0.36, pz, 0.18, 0.16)
+    potted(k, px, pz, 0.9 + (i % 2) * 0.2, i === 2)
   }
   for (let i = 0; i <= U; i++) k.box(M.woodDark, -W / 2 + UW * i, p, D / 2 + 0.02, 0.14, H, 0.14)
-  gableRoof(k, M.roof, 0, p + H, 0, W, D, 1.05, 0.55, 0.35, M.woodAged)
+  gableRoof(k, M.roofBrown, 0, p + H, 0, W, D, 1.2, 0.6, 0.35, M.woodAged)
+  pentRoof(k, M.woodAged, 0, p + 1.98, D / 2 + 0.02, W - 0.1, 0.62, 0.2)
   // udatsu: small plastered firewalls rising through the roof between homes
   for (let i = 1; i < U; i++) {
     const x = -W / 2 + UW * i
-    k.add(M.plaster, wedge(0.16, D * 0.55, 0.55, 0.55), x, p + H + 0.5, D * 0.15)
-    k.box(M.roofEdge, x, p + H + 1.05, D * 0.15, 0.3, 0.08, D * 0.6)
+    k.add(M.plaster, wedge(0.16, D * 0.7, 0.5, 1.25), x, p + H + 0.3, D * 0.22)
+    k.box(M.roofEdgeBrown, x, p + H + 1.2, D * 0.22, 0.3, 0.08, D * 0.76, 0, Math.atan2(0.75, D * 0.7))
   }
   well(k, 1.0, D / 2 + 0.85)
   bench(k, -2.4, D / 2 + 0.55, 0, 1.2)
   k.cyl(M.woodWarm, W / 2 - 0.3, k.gy(W / 2 - 0.3, D / 2 + 0.35) - 0.02, D / 2 + 0.35, 0.28, 0.55) // rain barrel
+  bucket(k, 0.35, D / 2 + 1.15)
   k.solidCirc(W / 2 - 0.3, D / 2 + 0.35, 0.3, -0.5, 1)
   k.solidBox(0, 0, W / 2 + 0.15, D / 2 + 0.15, -0.6, p + H + 1.0)
   k.solidBox(0, 0, W / 2 + 0.35, D / 2 + 0.55, p + H - 0.2, p + H + 1.1, 0, true, false)
@@ -653,45 +542,36 @@ function nagaya(k: Kit) {
   k.stones([[-W / 2 + 0.2, D / 2 + 0.75], [W / 2 - 0.2, D / 2 + 0.75]], 71, 0.22, 0.48)
 }
 
-/** Terrace house — three narrow contemporary homes in a row, staggered shed roofs, tiny private front gardens. */
-function terrace(k: Kit) {
-  const M = mats(), U = 3, UW = 1.85, W = U * UW, D = 3.2, H = 5.1, p = 0.15
-  const skins = [M.woodPale, M.plaster, M.charred]
-  k.box(M.concreteDark, 0, -0.6, 0, W + 0.2, 0.6 + p, D + 0.2)
-  for (let i = 0; i < U; i++) {
-    const x = -W / 2 + UW * (i + 0.5), hi = i % 2 === 0
-    const hf = hi ? 1.0 : 0.2, hb = hi ? 0.2 : 1.0
-    k.add(skins[i], wedge(UW - 0.04, D, H + hf, H + hb), x, p, 0)
-    k.add(M.metalRoof, wedge(UW + 0.1, D + 0.6, 0.06, 0.06), x, p + H + (hf + hb) / 2, 0, 0, 1, 1, 1, Math.atan2(hb - hf, D))
-    k.push(x, p, D / 2)
-    windowPane(k, M.glass, -0.3, 0.05, 0.95, 2.1, M.charred, 0.02, 1)
-    k.box(i === 2 ? M.woodPale : M.woodDark, 0.6, 0.03, 0.03, 0.55, 2.0, 0.05)
-    windowPane(k, M.glass, 0, 3.0, 1.35, 0.75, M.charred)
-    for (let q = 0; q < 8; q++) k.box(M.woodPale, -0.6 + q * 0.17, 2.85, 0.14, 0.05, 1.1, 0.05) // louvre screen
-    k.box(M.charred, 0, 2.3, 0.35, UW - 0.1, 0.08, 0.7) // canopy
-    k.pop()
-    k.push(x, p, -D / 2, Math.PI)
-    windowPane(k, M.glass, 0, 1.0, 0.9, 1.0, M.charred)
-    windowPane(k, M.glass, 0, 3.4, 0.9, 0.8, M.charred)
-    k.pop()
-    // private front garden: deck, slatted fence, one personal touch each
-    const gz = D / 2 + 0.75
-    k.box(M.woodWarm, x - 0.3, k.gy(x - 0.3, gz - 0.25) - 0.05, gz - 0.3, 1.1, 0.14, 0.7)
-    if (i === 1) bench(k, x - 0.35, gz + 0.3, 0, 0.8)
-    if (i === 2) bike(k, x - 0.4, gz + 0.3, Math.PI / 2)
-    if (i > 0) fence(k, [[-W / 2 + UW * i, D / 2 + 0.05], [-W / 2 + UW * i, D / 2 + 1.35]], 'slat', 40 + i)
-    fence(k, [[x - UW / 2 + 0.05, D / 2 + 1.35], [x + 0.05, D / 2 + 1.35]], 'slat', 50 + i)
-  }
-  k.solidBox(0, 0, W / 2 + 0.1, D / 2 + 0.1, -0.6, p + H + 1.2)
-  k.solidBox(0, D / 2 + 0.35, W / 2, 0.35, p + 2.25, p + 2.4, 0, true, false)
+/** Machiya row: three narrow townhouses of one family's making, no two alike, each with a strip of front garden. */
+function rowHouses(k: Kit) {
+  const M = mats(), U = 3, UW = 1.85, W = U * UW, D = 3.2, p = 0.25
+  footing(k, W + 0.12, D + 0.12, p)
+  const of = [
+    { skin: M.plaster, board: M.charred, cloth: M.clothGreen, tiles: M.roofBrown, upper: 'slat', H1: 2.45, H2: 1.75, roofH: 1.25, door: -1 },
+    { skin: M.earthWall, board: M.woodAged, cloth: M.clothOchre, tiles: M.roof, upper: 'shoji', H1: 2.5, H2: 2.2, roofH: 1.3, door: 1 },
+    { skin: M.plaster, board: M.woodDark, cloth: M.cloth, tiles: M.roofBrown, upper: 'mushiko', H1: 2.35, H2: 1.5, roofH: 1.2, door: 1 },
+  ] as const
+  of.forEach((o, i) => {
+    const x = -W / 2 + UW * (i + 0.5), gz = D / 2 + 0.75
+    machiya(k, { ...o, x, W: UW - 0.05, D, p })
+    k.box(M.stone, x + o.door * 0.36, k.gy(x + o.door * 0.36, D / 2 + 0.3) - 0.2, D / 2 + 0.3, 0.7, 0.32, 0.4)
+    if (i === 0) potted(k, x + 0.45, gz + 0.1, 1.1, true)
+    if (i === 1) bench(k, x - 0.35, gz + 0.25, 0, 0.8)
+    if (i === 2) { potted(k, x - 0.55, gz, 1); potted(k, x - 0.2, gz + 0.12, 0.8); bucket(k, x - 0.6, gz + 0.4) }
+    if (i > 0) fence(k, [[-W / 2 + UW * i, D / 2 + 0.1], [-W / 2 + UW * i, D / 2 + 1.35]], 'bamboo', 40 + i)
+    const [a, b] = o.door > 0 ? [x - UW / 2 + 0.05, x + 0.02] : [x - 0.02, x + UW / 2 - 0.05]
+    fence(k, [[a, D / 2 + 1.35], [b, D / 2 + 1.35]], 'bamboo', 50 + i)
+  })
+  k.solidBox(0, 0, W / 2 + 0.1, D / 2 + 0.1, -0.6, p + 5.4)
+  k.solidBox(0, D / 2 + 0.4, W / 2, 0.45, p + 2.0, p + 2.7, 0, true, false)
   k.clearBox(0, 0.6, W / 2 + 0.3, D / 2 + 1.3)
-  k.paintBox(0, 0.6, W / 2 + 0.25, D / 2 + 1.3, 'rgba(126,110,84,0.85)', 0, 4)
+  k.paintBox(0, 0.6, W / 2 + 0.25, D / 2 + 1.3, 'rgba(126,110,84,0.85)', 0, 5)
 }
 
 /** Minka 民家 — farmhouse: steep thatched hip roof, earthen walls in a timber frame, engawa and an open yard. */
 function minka(k: Kit) {
   const M = mats(), W = 5.6, D = 3.6, zc = -0.3, p = 0.42, H = 2.25
-  k.box(M.stoneMoss, 0, -0.7, zc, W + 0.3, 0.7 + p - 0.1, D + 0.3)
+  footing(k, W + 0.1, D + 0.1, p - 0.1, 0, zc)
   k.box(M.earthWall, 0, p - 0.1, zc, W, H + 0.1, D)
   for (const x of [-W / 2, -W / 6, W / 6, W / 2]) for (const z of [zc - D / 2, zc + D / 2]) {
     k.box(M.woodDark, x, p - 0.1, z, 0.2, H + 0.1, 0.2)
@@ -741,7 +621,7 @@ function minka(k: Kit) {
   {
     const bx = 3.4, bz = 1.6
     k.box(M.soil, bx, k.gy(bx, bz) - 0.1, bz, 0.8, 0.2, 2.6)
-    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) k.ball(M.hedge, bx + s * 0.18, k.gy(bx, bz) + 0.14, bz - 1.0 + i * 0.5, 0.15, 0.11)
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) leafBall(k, bx + s * 0.18, k.gy(bx, bz) + 0.14, bz - 1.0 + i * 0.5, 0.15, 0.11)
     k.solidBox(bx, bz, 0.4, 1.3, -1, k.gy(bx, bz) + 0.35, 0, false)
     k.clearBox(bx, bz, 0.45, 1.35)
   }
@@ -765,10 +645,10 @@ export interface Plot { u: number; v: number; face: 1 | -1 }
 export const PLOTS = {
   minka: { u: -5.8, v: 7.6, face: -1 },
   ikodate: { u: 1.4, v: 8.0, face: -1 },
-  terrace: { u: 8.6, v: 7.0, face: -1 },
+  row: { u: 8.6, v: 7.0, face: -1 },
   nagaya: { u: -4.4, v: -8.6, face: 1 },
-  manshon: { u: 2.8, v: -8.8, face: 1 },
-  apato: { u: 10.2, v: -6.9, face: 1 },
+  shoka: { u: 2.8, v: -8.8, face: 1 },
+  chaya: { u: 10.2, v: -6.9, face: 1 },
 } satisfies Record<string, Plot>
 const plotYaw = (p: Plot) => vYaw(0, p.face)
 /** plot-local (x along the facade, z toward the street) → world */
@@ -785,10 +665,10 @@ function plotBase(p: Plot, hw: number, hd: number) {
 /** Trees, shrubs and bamboo of the village (rendered by the shared vegetation, collided like the rest). */
 const P = PLOTS
 export const VTREES: { kind: TreeKind; x: number; z: number; rot?: number; s?: number }[] = [
-  ...([['blossom', -9.6, 2.9, 1.1], ['pine2', -12.0, 3.2, 0.9], ['maple', 4.9, -2.3, 1], ['pine', 13.4, -4.6, 1.15], ['maple2', 15.0, -4.2, 1], ['blossom', -1.9, -4.2, 0.9], ['blossom', 2.6, 1.75, 0.85]] as const).map(
+  ...([['blossom', -9.6, 2.9, 1.1], ['pine2', -12.0, 3.2, 0.9], ['maple', 5.2, -2.6, 0.8], ['pine', 14.0, -5.4, 1.0], ['maple2', 15.0, -4.2, 1], ['blossom', -2.3, -4.4, 0.72], ['blossom', 2.6, 1.75, 0.85]] as const).map(
     ([kind, u, v, s], i) => ({ kind, x: vl(u, v)[0], z: vl(u, v)[1], s, rot: i * 1.3 }),
   ),
-  ...([[P.minka, 'maple2', 3.3, 3.5, 1.05], [P.ikodate, 'maple', -2.6, 3.0, 0.9], [P.terrace, 'mapleSmall', -2.35, 2.35, 0.8], [P.nagaya, 'blossom', -4.3, 1.8, 0.95], [P.manshon, 'green', 2.6, 2.85, 0.9], [P.apato, 'mapleSmall', 2.9, 2.6, 0.9]] as const).map(
+  ...([[P.minka, 'maple2', 3.3, 3.5, 1.05], [P.ikodate, 'maple', -2.7, 2.9, 0.75], [P.row, 'mapleSmall', -2.35, 2.75, 0.75], [P.nagaya, 'blossom', -4.5, 1.2, 0.72], [P.shoka, 'mapleSmall', -3.3, 1.9, 0.75], [P.chaya, 'mapleSmall', 3.3, 1.6, 0.75]] as const).map(
     ([pl, kind, x, z, s], i) => ({ kind, x: pw(pl, x, z)[0], z: pw(pl, x, z)[1], s, rot: i * 2.1 }),
   ),
 ]
@@ -986,20 +866,18 @@ function build() {
     k.bed(-3.05, -1.3, 0.2, 0.6)
     k.bed(3.0, -0.2, 0.2, 0.9)
   })
-  place(P.manshon, 3.1, 1.9, (k) => {
-    manshon(k)
-    planter(k, -2.4, 2.55, 1.0, 0.45)
-    planter(k, 1.5, 2.45, 1.0, 0.45)
-    bench(k, -1.2, 2.6, 0, 1.2, true)
-    for (const [x, r] of [[-2.95, 1.95], [-2.95, 2.3], [-2.95, 2.65]]) bike(k, x, r, 0)
-    fence(k, [[-3.0, -1.95], [-3.0, 1.3]], 'block', 21)
-    fence(k, [[3.0, -1.95], [3.0, 1.2]], 'block', 22)
+  place(P.shoka, 3.1, 1.9, (k) => {
+    shoka(k)
+    bench(k, -0.4, 3.05, 0, 1.2)
+    potted(k, 2.85, 2.3, 1.15, true)
+    fence(k, [[-3.0, -1.95], [-3.0, 1.3]], 'wood', 21)
+    fence(k, [[3.0, -1.95], [3.0, 1.2]], 'wood', 22)
     k.bed(0, -2.15, 2.4, 0.22)
   })
-  place(P.apato, 2.3, 1.3, (k) => {
-    apato(k)
-    fence(k, [[2.7, -0.6], [2.7, 1.9]], 'block', 31)
-    fence(k, [[-3.0, -1.6], [1.6, -1.6]], 'block', 32)
+  place(P.chaya, 2.3, 1.3, (k) => {
+    chaya(k)
+    fence(k, [[2.7, -0.6], [2.7, 1.9]], 'bamboo', 31)
+    fence(k, [[-3.0, -1.6], [1.6, -1.6]], 'bamboo', 32)
     k.bed(0.6, -1.4, 0.9, 0.12)
   })
   place(P.nagaya, 3.7, 1.7, (k) => {
@@ -1009,12 +887,13 @@ function build() {
     k.bed(-1.2, 1.9, 0.5, 0.12)
     k.bed(2.6, 1.9, 0.5, 0.12)
   })
-  place(P.terrace, 2.9, 1.7, (k) => {
-    terrace(k)
+  place(P.row, 2.9, 1.7, (k) => {
+    rowHouses(k)
     fence(k, [[-2.95, -1.75], [-2.95, 2.95]], 'hedge', 51)
     fence(k, [[2.95, -1.75], [2.95, 2.95]], 'hedge', 52)
   })
   place(P.minka, 3.2, 2.3, (k) => minka(k))
+  layPaths(k, village)
   for (const b of VBRIDGES) bridge(k, b)
   pier(k)
   stairs(k)

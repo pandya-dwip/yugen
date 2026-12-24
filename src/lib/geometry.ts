@@ -54,11 +54,12 @@ export interface RoofOpts {
   rings?: number
   perSide?: number
   tile?: number // texture world size
+  eave?: number // thickness of the eave edge
 }
 
 /** Hip roof with a concave sweep and upturned corners. Returns surface + eave fascia + hip lines. */
 export function roofGeometry(o: RoofOpts) {
-  const { hw, hd, h, curve = 1.8, lift = 0.3, sMin = 0, rings = 16, perSide = 28, tile = 0.9 } = o
+  const { hw, hd, h, curve = 1.8, lift = 0.3, sMin = 0, rings = 16, perSide = 28, tile = 0.9, eave = 0.16 } = o
   const ridge = Math.max(0, hw - hd)
   const at = (s: number, side: number, u: number) => {
     // u in [-1,1] along the side
@@ -102,7 +103,7 @@ export function roofGeometry(o: RoofOpts) {
     const fp: number[] = [], fu: number[] = [], fi: number[] = []
     for (let j = 0; j <= perSide; j++) {
       const p = at(1, side, (j / perSide) * 2 - 1)
-      fp.push(p.x, p.y + 0.02, p.z, p.x, p.y - 0.16, p.z)
+      fp.push(p.x, p.y + 0.02, p.z, p.x, p.y - eave, p.z)
       fu.push(j / perSide * len, 0, j / perSide * len, 0.2)
     }
     for (let j = 0; j < perSide; j++) {
@@ -127,23 +128,29 @@ export function roofGeometry(o: RoofOpts) {
     for (let i = 0; i <= 8; i++) {
       const s = Math.max(sMin, i / 8)
       const p = at(s, sz > 0 ? 0 : 2, sz > 0 ? sx : -sx)
-      p.y += 0.05
+      p.y += 0.07
       pts.push(p)
     }
-    hips.push(taperedTube(new THREE.CatmullRomCurve3(pts), 16, 6, 0.075, 0.06))
+    hips.push(taperedTube(new THREE.CatmullRomCurve3(pts), 12, 6, 0.1, 0.095))
   }
   return { surface, fascia: band, hips: mergeGeometries(hips)!, ridgeHalf: ridge, at }
 }
 
-/** Faceted rock with vertex colours: moss on top, stone below. */
+/** Weathered boulder: a sphere cleaved by a handful of fracture planes, vertex-coloured with moss on top, stone below. */
 export function rockGeometry(seed: number, detail = 1, moss = 0.6) {
-  const g = new THREE.IcosahedronGeometry(1, detail) // already non-indexed
+  const g = new THREE.IcosahedronGeometry(1, detail + 2) // already non-indexed
   const p = g.attributes.position as THREE.BufferAttribute
-  const v = new THREE.Vector3()
+  const v = new THREE.Vector3(), rp = rng(seed * 31 + 7)
+  const planes = Array.from({ length: 8 + detail * 2 }, (_, i) => {
+    const y = 1 - ((i + 0.5) / (8 + detail * 2)) * 1.8, a = i * 2.4 + rp() * 1.3, q = Math.sqrt(1 - y * y)
+    return { n: new THREE.Vector3(Math.cos(a) * q, y, Math.sin(a) * q), d: 0.7 + rp() * 0.26 }
+  })
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i)
-    const n = fbm3(v.x * 1.3 + seed, v.y * 1.3, v.z * 1.3, 3)
-    v.multiplyScalar(1 + n * 0.35)
+    let r = 1.04
+    for (const c of planes) { const k = v.dot(c.n); if (k > 0.05) r = Math.min(r, c.d / k) }
+    r = r * 1.12 + fbm3(v.x * 1.1 + seed, v.y * 1.1, v.z * 1.1, 2) * 0.2 + fbm3(v.x * 4 + seed, v.y * 4, v.z * 4, 2) * 0.035
+    v.multiplyScalar(r)
     v.y = v.y < 0 ? v.y * 0.6 : v.y * 0.85
     p.setXYZ(i, v.x, v.y, v.z)
   }
@@ -151,10 +158,10 @@ export function rockGeometry(seed: number, detail = 1, moss = 0.6) {
   const nrm = g.attributes.normal as THREE.BufferAttribute
   const cols = new Float32Array(p.count * 3)
   const r = rng(seed)
-  const stone = new THREE.Color(), mossC = new THREE.Color('#5d7d34'), c = new THREE.Color()
+  const stone = new THREE.Color(), mossC = new THREE.Color('#546b30'), c = new THREE.Color()
   for (let i = 0; i < p.count; i += 3) {
-    const k = 0.42 + r() * 0.14
-    stone.setRGB(k * 1.02, k, k * 0.93)
+    const k = 0.25 + r() * 0.05
+    stone.setRGB(k * 1.05, k, k * 0.9)
     const ny = (nrm.getY(i) + nrm.getY(i + 1) + nrm.getY(i + 2)) / 3
     c.copy(stone).lerp(mossC, Math.max(0, Math.min(1, (ny - (1 - moss) * 0.9) * 2.2)))
     for (let k2 = 0; k2 < 3; k2++) c.toArray(cols, (i + k2) * 3)

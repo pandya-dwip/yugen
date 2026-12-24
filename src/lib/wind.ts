@@ -50,7 +50,7 @@ export function addWind<T extends THREE.Material>(mat: T, amp: number, weight = 
         float gust = uGust * (0.35 + 0.65 * front * front);
         float ph = uTime * 1.3 + wp.x * 0.31 + wp.z * 0.23;
         float sway = sin(ph) * 0.35 + sin(ph * 2.3 + wp.z) * 0.15;
-        float flut = sin(uTime * 6.3 + wp.x * 3.1 + wp.z * 2.7 + position.y * 4.0) * ${flutter.toFixed(3)} * uGust;
+        float flut = sin(uTime * 6.3 + wp.x * 3.1 + wp.z * 2.7 + dot(position, vec3(2.3, 4.0, 1.9))) * ${flutter.toFixed(3)} * uGust;
         vec3 wv = vec3(wdir.x, 0.0, wdir.y) * (gust + sway * 0.5) + vec3(-wdir.y, 0.0, wdir.x) * (sway * 0.4 + flut);
         transformed += inverse(mat3(wm)) * wv * (${amp.toFixed(4)} * (${weight}));`,
       )

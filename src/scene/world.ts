@@ -21,6 +21,8 @@ export interface Veg {
   palette?: string[]
 }
 
+export interface Basin { pond: { x: number; z: number; r: number }; stream: V2[]; streamWidth: number; seed: number; y: number; depth: number; /** the runnel's end pours over an edge */ lip?: boolean }
+
 export interface Level {
   name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain'
   cx: number
@@ -42,6 +44,14 @@ export interface Level {
   blockers: { x: number; z: number; r: number }[]
   rects: { x: number; z: number; hw: number; hd: number }[]
   veg: Veg
+  /** hills and banks raised out of the open ground; they flatten themselves where a path crosses */
+  mounds?: { x: number; z: number; r: number; h: number; sx?: number }[]
+  /** ground levelled for a building: flat to r, easing back into the slope over `ease` metres; y above topY */
+  pads?: { x: number; z: number; r: number; y: number; ease: number }[]
+  /** a graded track cut along a slope: x, z, y above topY */
+  trail?: [number, number, number][]
+  /** small pools with a runnel, each at its own level (y above topY): where the mountain's falls rise and land */
+  basins?: Basin[]
   /** a gentle dip (flower valley) carved into the lawn */
   bowl?: { x: number; z: number; r: number; d: number }
 }
@@ -55,22 +65,48 @@ const upperRadius = (a: number) =>
 const lowerRadius = (a: number) =>
   6.3 + 0.55 * Math.sin(2 * a + 1.2) + 0.35 * Math.sin(3 * a) + 0.2 * Math.sin(5 * a + 2) + 0.1 * Math.sin(8 * a + 1)
 
-/** Radius of the upper body's rock wall at a given depth below the top (cliff, then taper). */
+/** Radius of a level's rock wall at a given depth below the top: a sheer cliff, then a rounded, undercut belly. */
+export const cliffOf = (L: Level) => ({ upper: 0.42, lower: 0.25 } as Partial<Record<Level['name'], number>>)[L.name] ?? 0.34
 export function bodyRadius(level: Level, a: number, depth: number) {
   const R = level.radius(a)
-  const t = Math.min(1, depth / level.depth)
-  const cliff = ({ upper: 0.42, lower: 0.25 } as Partial<Record<Level['name'], number>>)[level.name] ?? 0.34
+  const t = Math.min(1, depth / level.depth), cliff = cliffOf(level)
   if (t < cliff) return R * (1 - 0.14 * Math.pow(t / cliff, 1.6))
   const k = (t - cliff) / (1 - cliff)
-  return R * 0.86 * Math.pow(1 - k, 1.25)
+  return R * 0.86 * Math.pow(1 - k, 0.92)
 }
 
-/** Displacement shared by the rock mesh and anything that wants to sit on it. */
+/** Displacement shared by the rock mesh and anything that wants to sit on it: buttresses, gullies and strata shelves. */
 export function rockOffset(L: Level, a: number, d: number) {
-  const v = d / L.depth
-  const n = fbm3(Math.cos(a) * 2.2 + L.seed, d * 0.33, Math.sin(a) * 2.2, 4)
-  const strata = 0.22 * Math.sin(d * 2.4 + n * 3)
-  return n * (0.35 + 1.1 * v) + strata * (1 - v)
+  const v = d / L.depth, ca = Math.cos(a), sa = Math.sin(a), big = Math.min(1.6, L.span / 12)
+  const n = fbm3(ca * 2.2 + L.seed, d * 0.33, sa * 2.2, 4)
+  // vertical buttresses with gullies between them; they fade in below the turf so rims stay where they are
+  const rib = 1 - Math.abs(fbm3(ca * 4.2 + L.seed * 1.7, d * 0.07, sa * 4.2, 2)) * 2.4
+  // hard beds jut out as shelves, soft beds weather back
+  const bed = d * 1.05 + n * 1.5 + fbm3(ca * 1.1, 3.3 + L.seed, sa * 1.1, 2) * 1.6, f = bed - Math.floor(bed)
+  const shelf = smoothstep(0, 0.16, f) * (1 - smoothstep(0.42, 0.95, f)) - 0.4
+  const fade = Math.min(1, d / 1.4)
+  return n * (0.35 + 1.1 * v) + (rib * 0.42 * big + shelf * 0.46) * fade * (1 - v * 0.6)
+}
+
+/** Hanging spurs: how far the underside reaches below its plain profile at (x, z) — several uneven peaks, never one cone. */
+const spurCache = new Map<Level, { x: number; z: number; r: number; h: number }[]>()
+export function spurDrop(L: Level, x: number, z: number) {
+  let list = spurCache.get(L)
+  if (!list) {
+    list = []
+    const n = Math.round(3 + L.span * 0.3)
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.399 + L.seed, q = Math.sqrt((i + 0.4) / n) * 0.74, R = L.radius(a), h = fbm3(i * 3.7, L.seed, 1.3, 2) * 0.5 + 0.5
+      list.push({ x: L.cx + Math.cos(a) * R * q, z: L.cz + Math.sin(a) * R * q, r: R * (0.17 + 0.2 * h) + 0.8, h: L.depth * (0.1 + 0.52 * h * h) * (1.1 - q * 0.6) })
+    }
+    spurCache.set(L, list)
+  }
+  let d = 0
+  for (const s of list) {
+    const dx = x - s.x, dz = z - s.z, q = (Math.hypot(dx * 0.86, dz * 1.12) / s.r) * (1 + 0.42 * fbm2(x * 0.75 + s.r * 9, z * 0.75, 3))
+    if (q < 1) d += s.h * Math.pow(1 - q * q, 1.7) * (1 - d / (d + s.h * 2.2))
+  }
+  return d * (1 + 0.28 * fbm2(x * 0.9 + L.seed, z * 0.9, 3))
 }
 
 /** Outer radius of a level's rock body `d` metres below its rim (what the mesh is built from). */
@@ -127,7 +163,7 @@ export const upper: Level = {
     { x: VSTAIR_TOP[0], z: VSTAIR_TOP[1], r: 1.1 }, // village stair landing
   ],
   rects: [{ x: -3.2, z: -3.7, hw: 4.0, hd: 3.2 }], // house + veranda
-  veg: { grass: 34000, reeds: 420, flowers: 1400, damp: 80, vines: 110 },
+  veg: { grass: 8500, reeds: 420, flowers: 1400, damp: 80, vines: 110 },
 }
 
 export const WATER_Y_UPPER = upper.topY - 0.12
@@ -178,7 +214,7 @@ export const lower: Level = {
     { x: -0.7, z: 14.3, hw: 1.9, hd: 1.7 }, // hut
     { x: 3.9, z: 16.2, hw: 1.6, hd: 1.3 }, // vegetable beds
   ],
-  veg: { grass: 9000, reeds: 200, flowers: 700, damp: 170, vines: 60, bamboo: [0.55, 0.2] },
+  veg: { grass: 2600, reeds: 200, flowers: 700, damp: 170, vines: 60, bamboo: [0.55, 0.2] },
 }
 
 export const WATER_Y_LOWER = lower.topY - 0.12
@@ -210,7 +246,7 @@ export const village: Level = {
   ],
   blockers: [],
   rects: [],
-  veg: { grass: 36000, reeds: 700, flowers: 1700, damp: 160, vines: 150, bamboo: [0.6, 0.3] },
+  veg: { grass: 11000, reeds: 700, flowers: 1700, damp: 160, vines: 150, bamboo: [0.6, 0.3] },
 }
 export const WATER_Y_VILLAGE = village.topY - 0.12
 export const waterY = (L: Level) => L.topY - 0.12
@@ -249,7 +285,7 @@ export const mansion = level({
   streamWidth: 0.42,
   streamDepth: 0.55,
   bowl: { x: ml(1.2, -0.4)[0], z: ml(1.2, -0.4)[1], r: 7, d: 0.35 },
-  veg: veg(12000, 240, 2600, 70, { hue: 0.012, vines: 150, tint: [0.98, 1.05, 0.95], palette: ['#f6b7cc', '#fff6ee', '#e88aa9', '#c9b3f0', '#ffd8e4'] }),
+  veg: veg(7500, 240, 2600, 70, { hue: 0.012, vines: 150, tint: [0.98, 1.05, 0.95], palette: ['#f6b7cc', '#fff6ee', '#e88aa9', '#c9b3f0', '#ffd8e4'] }),
 })
 
 /** the samurai training grounds: a faceted plateau, a little higher than the sanctuary */
@@ -264,7 +300,7 @@ export const dojo = level({
   pond: { x: dl(7.3, 0.5)[0], z: dl(7.3, 0.5)[1], r: 1.0 },
   stream: [],
   streamWidth: 0.5,
-  veg: veg(6000, 50, 260, 30, { hue: -0.03, vines: 110, tint: [1.07, 1.02, 0.84], bamboo: [0.85, 0.45], palette: ['#fff6e6', '#f4c2d2', '#ffe08a'] }),
+  veg: veg(4000, 50, 260, 30, { hue: -0.03, vines: 110, tint: [1.07, 1.02, 0.84], bamboo: [0.85, 0.45], palette: ['#fff6e6', '#f4c2d2', '#ffe08a'] }),
 })
 
 /** the hamlet: a soft, irregular island well below the sanctuary */
@@ -282,7 +318,7 @@ export const hamlet = level({
   stream: [hl(1.6, 2.6), hl(2.3, 4.6), hl(2.2, 6.6), hamletEnd],
   streamWidth: 0.5,
   streamDepth: 0.5,
-  veg: veg(11000, 300, 1300, 120, { hue: 0.004, vines: 110, palette: ['#ffd75e', '#ff9b6b', '#fff6e8', '#f4a3bd', '#b9d36a'] }),
+  veg: veg(4600, 300, 1300, 120, { hue: 0.004, vines: 110, palette: ['#ffd75e', '#ff9b6b', '#fff6e8', '#f4a3bd', '#b9d36a'] }),
 })
 
 /** the spring crag: a small high islet on the sanctuary's south-west shoulder, feeding its waterfall */
@@ -293,7 +329,7 @@ export const spring = level({
   pond: { x: spl(-0.8, 0.1)[0], z: spl(-0.8, 0.1)[1], r: 0.85 },
   stream: [],
   streamWidth: 0.42,
-  veg: veg(1300, 40, 220, 70, { hue: 0.035, vines: 90 }),
+  veg: veg(850, 40, 220, 70, { hue: 0.035, vines: 90 }),
 })
 spring.stream = [spl(0.0, -0.3), spl(1.7, -0.9), rimPoint(spring, -0.42)]
 /** the spring's fall: ballistic arc from the crag's lip into the sanctuary pond */
@@ -316,7 +352,7 @@ export const sanctuary = level({
   streamWidth: 0.6,
   streamDepth: 0.6,
   bowl: { x: SPOND[0], z: SPOND[1], r: 6.5, d: 0.3 },
-  veg: veg(13000, 420, 2400, 320, { hue: 0.03, vines: 230, tint: [0.93, 1.03, 1.0], bamboo: [0.8, 0.45], palette: ['#fffaf0', '#b9a3f0', '#9fd3ff', '#f4a3bd', '#e3f0ff'] }),
+  veg: veg(6000, 420, 2400, 320, { hue: 0.03, vines: 230, tint: [0.93, 1.03, 1.0], bamboo: [0.8, 0.45], palette: ['#fffaf0', '#b9a3f0', '#9fd3ff', '#f4a3bd', '#e3f0ff'] }),
 })
 {
   const a = Math.atan2(5.9, 6.4)
@@ -346,7 +382,7 @@ export const greatTree = level({
   streamWidth: 0.6,
   streamDepth: 0.55,
   bowl: { x: gtl(1.2, 5.0)[0], z: gtl(1.2, 5.0)[1], r: 7.5, d: 0.32 },
-  veg: veg(11000, 320, 1600, 220, { hue: 0.025, vines: 220, tint: [0.9, 1.04, 0.9], bamboo: [0.95, 0.55], palette: ['#fffaf0', '#b8e89e', '#ffe694', '#f6b8cc', '#a9d9ff'] }),
+  veg: veg(13000, 320, 1600, 220, { hue: 0.025, vines: 220, tint: [0.9, 1.04, 0.9], bamboo: [0.95, 0.55], palette: ['#fffaf0', '#b8e89e', '#ffe694', '#f6b8cc', '#a9d9ff'] }),
 })
 
 /** Island 2: The Great Mountain River Village — largest island, towering mountain amphitheater & central river. */
@@ -361,10 +397,10 @@ export const mountain = level({
   name: 'mountain', cx: mnl(0, 0)[0], cz: mnl(0, 0)[1], topY: -0.2, depth: 22, seed: 131, span: 31.5,
   radius: mtnRadius,
   pond: { x: mnl(-5.0, -8.5)[0], z: mnl(-5.0, -8.5)[1], r: 3.1 }, // deep waterfall plunge pool
-  stream: [mnl(-5.0, -8.5), mnl(-2.6, -3.5), mnl(0.1, 1.8), mnl(2.5, 7.2), mnl(5.4, 13.0), mnl(8.2, 18.8), mtnOut],
+  stream: [mnl(-5.0, -8.5), mnl(-2.6, -4.0), mnl(-1.9, -1.1), mnl(-0.3, 1.7), mnl(1.8, 4.4), mnl(2.6, 7.7), mnl(3.3, 10.7), mnl(5.3, 13.3), mnl(7.9, 16.2), mnl(8.4, 18.8), mtnOut],
   streamWidth: 2.05,
   streamDepth: 1.15,
-  veg: veg(14000, 420, 2200, 260, { hue: 0.008, vines: 260, tint: [0.97, 1.03, 0.96], bamboo: [0.85, 0.5], palette: ['#f8c0d2', '#fff8f2', '#e99ab4', '#ffd876', '#b8d69a'] }),
+  veg: veg(18000, 420, 2200, 260, { hue: 0.008, vines: 260, tint: [0.97, 1.03, 0.96], bamboo: [0.85, 0.5], palette: ['#f8c0d2', '#fff8f2', '#e99ab4', '#ffd876', '#b8d69a'] }),
 })
 
 /** Mountain waterfall system: huge main cascade + 2 flanking cliffside cascades + rim outflow. */
@@ -386,9 +422,21 @@ export const MOUNTAIN_FALLS = (() => {
     main: mk(mainStart[0], mainStart[1], mountain.topY + 11.95, mainEnd[0], mainEnd[1], 2.5, 3.4, 2.25),
     west: mk(westStart[0], westStart[1], mountain.topY + 7.5, westEnd[0], westEnd[1], 0.85, 1.4, 1.7),
     east: mk(eastStart[0], eastStart[1], mountain.topY + 6.5, eastEnd[0], eastEnd[1], 0.8, 1.25, 1.6),
-    headPond: { x: mnl(-9.2, -13.8)[0], y: mountain.topY + 11.92, z: mnl(-9.2, -13.8)[1], r: 3.0 },
+    headPond: { x: mnl(-8.8, -15.2)[0], y: mountain.topY + 11.92, z: mnl(-8.8, -15.2)[1], r: 2.1 },
   }
 })()
+
+{
+  const F = MOUNTAIN_FALLS, back = (f: typeof F.west, d: number): V2 => [f.start[0] - f.dir[0] * d, f.start[2] - f.dir[1] * d]
+  const spring = (f: typeof F.west, seed: number): Basin => ({ pond: { x: back(f, 1.5)[0], z: back(f, 1.5)[1], r: 0.95 }, stream: [back(f, 1.5), [f.start[0], f.start[2]]], streamWidth: f.w0 * 0.62, seed, y: f.start[1] - mountain.topY, depth: 0.4, lip: true })
+  mountain.basins = [
+    { pond: F.headPond, stream: [[F.headPond.x, F.headPond.z], [F.main.start[0], F.main.start[2]]], streamWidth: 1.3, seed: 3, y: 11.92, depth: 0.6, lip: true },
+    spring(F.west, 5), spring(F.east, 9),
+    { pond: { x: F.west.land[0], z: F.west.land[1], r: 1.25 }, stream: [F.west.land, [F.west.land[0] + 0.6, F.west.land[1] + 0.5]], streamWidth: 0.7, seed: 11, y: -0.12, depth: 0.5 },
+    // the east cascade runs on into the plunge pool
+    { pond: { x: F.east.land[0], z: F.east.land[1], r: 1.15 }, stream: [F.east.land, mnl(0.4, -9.9), mnl(-1.4, -9.6), mnl(-3.4, -8.9)], streamWidth: 0.6, seed: 13, y: -0.12, depth: 0.5 },
+  ]
+}
 
 /** World free-camera bounds shared by App.tsx and Explorer.tsx. */
 export const WORLD_BOUNDS = {
@@ -465,14 +513,14 @@ const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
   // connections from existing islands to the two expansion islands
   village.paths.push({ pts: [vl(12.8, 1.8), vl(14.3, 2.1), L_.greatTree.a], w: 0.65, earth: true })
   mansion.paths.push({ pts: [ml(-4, -13.8), ml(-5.0, -14.2), L_.mountain.a], w: 0.5, earth: true })
-  dojo.paths.push({ pts: [dl(-4.8, 2.6), dl(-7.8, 0.2), L_.mountainDojo.a], w: 0.5, earth: true })
+  dojo.paths.push({ pts: [dl(-4.8, 2.6), dl(-7.4, 1.6), dl(-9.0, 0.0), dl(-9.35, -2.0), L_.mountainDojo.a], w: 0.5, earth: true })
 
   // The Great Tree Village: organic mossy paths weaving between all 5 ancient trees and the pond
   greatTree.paths.push(
     { pts: [L_.greatTree.b, gtl(-8.6, -12.8), gtl(-7.6, -7.2), gtl(-6.0, -2.6), gtl(-2.8, 0.4), gtl(0.2, 2.2)], w: 0.65 },
     { pts: [gtl(-2.8, 0.4), gtl(-5.2, 4.6), gtl(-2.4, 8.2), gtl(2.4, 8.6)], w: 0.55 },
     { pts: [gtl(-2.8, 0.4), gtl(3.4, -1.0), gtl(6.6, -3.4), gtl(10.2, -3.0)], w: 0.55 },
-    { pts: [gtl(3.4, -1.0), gtl(6.2, 2.4), gtl(9.8, 4.0)], w: 0.55 },
+    { pts: [gtl(3.4, -1.0), gtl(5.8, 0.9), gtl(8.4, 1.7), gtl(10.8, 2.6)], w: 0.55 },
     { pts: [gtl(-6.0, -2.6), gtl(-9.4, 2.2), gtl(-8.6, 6.2)], w: 0.48 },
     { pts: [gtl(3.4, -1.0), gtl(2.6, -6.4), gtl(4.6, -10.0)], w: 0.48 },
   )
@@ -482,9 +530,11 @@ const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
     // West bank riverside promenade (curves gently along the west bank from south bridge to plunge pool lookout)
     { pts: [L_.mountain.b, mnl(-5.6, 17.6), mnl(-5.2, 13.4), mnl(-5.8, 9.8), mnl(-5.8, 6.2), mnl(-6.6, 2.2), mnl(-7.4, -1.8), mnl(-7.2, -4.6), mnl(-4.2, -6.2)], w: 0.72 },
     // East bank riverside promenade (connects eastern cottages, ryokan courtyard, pavilion, and pagoda stairs)
-    { pts: [L_.mountainDojo.b, mnl(16.6, 6.4), mnl(11.6, 11.4), mnl(10.4, 7.6), mnl(9.2, 3.8), mnl(8.6, 0.6), mnl(7.8, -2.6), mnl(5.4, -5.6), mnl(1.8, -6.4)], w: 0.72 },
+    { pts: [L_.mountainDojo.b, mnl(21.4, 10.4), mnl(17.6, 10.3), mnl(14.4, 10.5), mnl(11.6, 11.4), mnl(10.4, 7.6), mnl(9.2, 3.8), mnl(8.6, 0.6), mnl(7.8, -2.6), mnl(5.4, -5.6), mnl(1.8, -6.4)], w: 0.72 },
     // West bank back garden lane linking west cottages & kura
-    { pts: [mnl(-6.6, 2.2), mnl(-10.2, 4.2), mnl(-11.0, 7.6), mnl(-8.4, 11.0), mnl(-5.2, 13.4)], w: 0.48, earth: true },
+    { pts: [mnl(-6.3, 4.3), mnl(-9.4, 4.3), mnl(-12.2, 4.9), mnl(-12.9, 7.4), mnl(-12.4, 9.8), mnl(-9.6, 10.3), mnl(-5.8, 10.4)], w: 0.48, earth: true },
+    // up to the tea terraces on the west hill
+    { pts: [mnl(-12.4, 9.8), mnl(-13.8, 10.8), mnl(-15.6, 12.1)], w: 0.38, earth: true },
     // East bank lane climbing gently to the pagoda stairway foot
     { pts: [mnl(8.6, 0.6), mnl(11.8, -1.8), mnl(13.4, -4.8)], w: 0.56 },
     // Curved bridge connectors aligned cleanly to all 4 spaced river bridges
@@ -520,22 +570,30 @@ export const vStairY = (r: number) => {
 }
 
 // ---------- queries ----------
-function distToSeg(px: number, pz: number, a: V2, b: V2) {
-  const dx = b[0] - a[0], dz = b[1] - a[1]
-  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz)))
-  return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t)
-}
 export function distToPolyline(x: number, z: number, pts: V2[]) {
-  let d = Infinity
-  for (let i = 0; i < pts.length - 1; i++) d = Math.min(d, distToSeg(x, z, pts[i], pts[i + 1]))
-  return d
+  // called millions of times while the world is built: no allocation, one square root
+  let best = Infinity
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, px = x - ax, pz = z - az
+    let t = (px * dx + pz * dz) / (dx * dx + dz * dz)
+    t = t < 0 ? 0 : t > 1 ? 1 : t
+    const ex = px - dx * t, ez = pz - dz * t, d = ex * ex + ez * ez
+    if (d < best) best = d
+  }
+  return Math.sqrt(best)
 }
 
-export function pondDist(L: Level, x: number, z: number) {
+export function pondDist(L: Pick<Level, 'pond'>, x: number, z: number) {
   const dx = x - L.pond.x, dz = z - L.pond.z
   const a = Math.atan2(dz, dx)
   const wobble = 1 + 0.13 * Math.sin(3 * a + 1) + 0.07 * Math.sin(5 * a + 2)
   return Math.hypot(dx * 0.92, dz * 1.06) / (L.pond.r * wobble)
+}
+
+/** distance to the stream's middle, wandering a little so that the banks swell and pinch */
+export function streamDist(L: Pick<Level, 'stream' | 'streamWidth' | 'seed'>, x: number, z: number) {
+  const d = distToPolyline(x, z, L.stream)
+  return d < L.streamWidth * 2 ? d + L.streamWidth * 0.3 * fbm2(x * 0.45 + L.seed, z * 0.45 + 7, 2) * smoothstep(0.2, 0.8, d / L.streamWidth) : d
 }
 
 /** 0 at centre, 1 at the rim. */
@@ -568,6 +626,12 @@ export function heightAt(L: Level, x: number, z: number) {
     const pagR = Math.hypot(lx - 15.4, lz + 9.2)
     const pagHill = smoothstep(8.8, 4.0, pagR) * 5.05
     let mtn = Math.max(wall, peakW, peakE, westPeak) * (1 - valley * 0.94)
+    // the rock breaks along its beds: sheer risers between narrow green ledges, never the same height twice
+    if (mtn > 0.6) {
+      const bed = 2.5, u = mtn / bed + fbm2(lx * 0.13 + 41, lz * 0.13 + 17, 3) * 0.7, k = Math.floor(u)
+      const st = mtn + (k + smoothstep(0.34, 0.8, u - k) - u) * bed
+      mtn += (st - mtn) * 0.82 * smoothstep(0.6, 2.2, mtn)
+    }
     mtn = mtn * (1 - plat) + 11.95 * plat
     // Carve natural recessed amphitheater drop straight into the waterfall plunge basin
     const poolCut = smoothstep(6.8, 3.2, Math.hypot(lx + 4.8, lz + 8.2))
@@ -577,13 +641,111 @@ export function heightAt(L: Level, x: number, z: number) {
     const pagFlat = smoothstep(4.5, 3.1, pagR)
     if (pagFlat > 0) h = h * (1 - pagFlat) + (L.topY + 5.15) * pagFlat
   }
-  const pond = 0.8 * smoothstep(1.0, 0.3, pondDist(L, x, z))
-  const sd = distToPolyline(x, z, L.stream)
+  if (L.pads) for (const p of L.pads) {
+    const d = Math.hypot(x - p.x, z - p.z)
+    if (d < p.r + p.ease) h += (L.topY + p.y - h) * smoothstep(p.r + p.ease, p.r, d)
+  }
+  if (L.trail && Math.abs(z - L.cz + 12) < 9) {
+    let best = 2.3, y = 0
+    for (let i = 0; i < L.trail.length - 1; i++) {
+      const a = L.trail[i], b = L.trail[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)))
+      const d = Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)
+      if (d < best) (best = d), (y = a[2] + (b[2] - a[2]) * t)
+    }
+    if (best < 2.3) h += (L.topY + y - h) * smoothstep(2.3, 0.85, best)
+  }
+  if (L.basins) {
+    // the side cascades fall clear of the rock: the face is cut back behind their arcs
+    for (const f of [MOUNTAIN_FALLS.west, MOUNTAIN_FALLS.east]) {
+      const px = x - f.start[0], pz = z - f.start[2], s = px * f.dir[0] + pz * f.dir[1], v = Math.abs(pz * f.dir[0] - px * f.dir[1]), w = f.w1 * 0.5
+      if (s < 0 || s > f.speed * f.time + 1.2 || v > w + 1.5) continue
+      const cut = Math.max(L.topY + 0.1, f.start[1] - 0.45 - 4.9 * (s / f.speed) ** 2 - smoothstep(0, 0.5, s) * 0.5)
+      if (h > cut) h += (cut - h) * smoothstep(w + 1.5, w + 0.35, v)
+    }
+    for (const b of L.basins) {
+      if (Math.abs(x - b.pond.x) > 9 || Math.abs(z - b.pond.z) > 9) continue
+      const d = Math.min(pondDist(b, x, z), streamDist(b, x, z) / b.streamWidth), y = L.topY + b.y
+      if (d > 1.7) continue
+      const e = b.stream[b.stream.length - 1], q = b.stream[b.stream.length - 2]
+      if (b.lip && (x - e[0]) * (e[0] - q[0]) + (z - e[1]) * (e[1] - q[1]) > 0) continue
+      if (d > 0.95) h = Math.max(h, y + 0.1 - Math.max(0, d - 1.3) * 1.5) // a bank all round
+      h += (y - b.depth - h) * smoothstep(1.05, 0.55, d)
+    }
+  }
+  const wd = pondDist(L, x, z), sd = streamDist(L, x, z)
+  if (L.mounds) {
+    let m = 0
+    for (const q of L.mounds) {
+      const d = Math.hypot(x - q.x, z - q.z)
+      if (d < q.r) m += q.h * smoothstep(q.r, q.r * 0.12, d) * (0.82 + 0.36 * fbm2(x * 0.55 + 3, z * 0.55, 2))
+    }
+    if (m > 0.02) {
+      let k = smoothstep(1.05, 1.9, wd) * smoothstep(L.streamWidth, L.streamWidth + 1.6, sd)
+      for (const p of L.paths) k = Math.min(k, 0.12 + 0.88 * smoothstep(p.w * 0.8, p.w + 1.9, distToPolyline(x, z, p.pts)))
+      h += m * k
+    }
+  }
+  // the rim is worn: bitten back and sagging in places, but whole where water leaves it
+  if (t > 0.86) {
+    const bite = fbm2(x * 0.42 + L.seed * 2, z * 0.42, 3) * 0.5 + 0.5
+    h -= smoothstep(0.88, 1.0, t) * (0.08 + 0.55 * bite * bite) * smoothstep(L.streamWidth * 1.2, L.streamWidth * 1.2 + 1.5, sd)
+  }
+  const pond = 0.8 * smoothstep(1.02, 0.52, wd)
   const stream = (L.streamDepth ?? 0.42) * smoothstep(L.streamWidth, L.streamWidth * 0.3, sd)
   h -= Math.max(pond, stream)
   if (L.bowl) h -= L.bowl.d * smoothstep(L.bowl.r, 0, Math.hypot(x - L.bowl.x, z - L.bowl.z))
   return h
 }
+
+/** rise over run of the ground */
+export const steepness = (L: Level, x: number, z: number, e = 0.22) =>
+  Math.hypot(heightAt(L, x + e, z) - heightAt(L, x - e, z), heightAt(L, x, z + e) - heightAt(L, x, z - e)) / (2 * e)
+
+// paths are walked in curves: every bend is rounded through its corner point
+const curved = <T extends number[]>(pts: T[]): T[] => {
+  if (pts.length < 3) return pts
+  const out: T[] = [pts[0]], at = (i: number) => pts[Math.max(0, Math.min(pts.length - 1, i))]
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = [at(i - 1), at(i), at(i + 1), at(i + 2)], n = Math.min(4, Math.ceil(Math.hypot(p[2][0] - p[1][0], p[2][1] - p[1][1]) / 0.8))
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, t2 = t * t, t3 = t2 * t
+      out.push(p[0].map((_, a) => {
+        const m0 = (p[2][a] - p[0][a]) * 0.4, m1 = (p[3][a] - p[1][a]) * 0.4
+        return (2 * t3 - 3 * t2 + 1) * p[1][a] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * p[2][a] + (t3 - t2) * m1
+      }) as T)
+    }
+  }
+  return out
+}
+for (const L of LEVELS) for (const p of L.paths) p.pts = curved(p.pts)
+
+// the pilgrims' trail: from the pagoda terrace up through the cedars of the back ridge to the shrine at the headwater
+mountain.trail = curved(([
+  [12.2, -7.6, 5.1], [12.3, -10.2, 5.4], [13.0, -13.0, 6.3], [12.2, -16.0, 7.5], [8.6, -17.4, 8.8], [4.0, -17.3, 10.0], [-0.8, -17.0, 11.1], [-5.6, -18.0, 11.9], [-10.4, -18.0, 12.1], [-13.4, -16.0, 12.1], [-13.9, -13.6, 12.1], [-12.6, -11.6, 12.05],
+] as [number, number, number][]).map(([x, z, y]) => [...mnl(x, z), y] as [number, number, number]))
+mountain.paths.push({ pts: mountain.trail.map(([x, z]) => [x, z] as V2), w: 0.5, earth: true })
+
+lower.pads = [{ x: 3.9, z: 16.2, r: 1.8, y: 0.2, ease: 0.9 }]
+// the mountain village stands on levelled terraces, and its falls leave from notches in the ledges
+mountain.pads = ([
+  [-10.4, 1.2, 2.7, 0.35, 1.5], [-14.2, 4.4, 2.2, 0.75, 1.5], [13.8, 0.0, 3.9, 0.32, 1.7], [19.2, 2.4, 2.1, 0.4, 1.5], [8.0, -5.2, 2.3, 0.36, 1.3],
+  [4.4, -4.4, 1.9, 0.33, 1.0], [-11.8, -13.2, 2.0, 12.05, 0.9],
+] as const).map(([x, z, r, y, ease]) => ({ x: mnl(x, z)[0], z: mnl(x, z)[1], r, y, ease }))
+
+/** Relief of each island, kept to ground that nothing is built on. */
+const rise = (L: Level, f: (x: number, z: number) => V2, list: [number, number, number, number][]) => {
+  L.mounds = list.map(([x, z, r, h]) => ({ x: f(x, z)[0], z: f(x, z)[1], r, h }))
+}
+rise(upper, (x, z) => [x, z], [[-8.2, -5.2, 3.6, 0.9], [6.4, -6.6, 3.8, 1.05], [-1.4, -9.0, 2.6, 0.7], [-8.2, 5.0, 3.4, 0.7], [-4.6, 8.0, 3.0, 0.55], [7.2, 1.2, 2.2, 0.4], [4.8, -2.4, 2.6, 0.35]])
+rise(lower, (x, z) => [x, z], [[-3.2, 12.0, 2.4, 0.7], [-2.6, 16.6, 2.0, 0.5], [6.8, 16.0, 1.9, 0.5]])
+rise(village, vl, [[-12.2, 5.4, 3.6, 0.9], [-12.0, -6.6, 3.2, 0.7], [13.6, -5.4, 3.0, 0.8], [13.4, 5.4, 3.0, 0.8], [-1.4, 11.0, 2.0, 0.45], [5.0, 10.6, 2.2, 0.5], [-0.8, -11.4, 1.8, 0.4]])
+rise(mansion, ml, [[-14.8, -5.6, 3.4, 1.0], [-14.6, 5.8, 3.4, 1.0], [13.8, 7.2, 3.8, 1.1], [13.8, -7.4, 3.8, 1.0], [-3.0, 14.4, 2.2, 0.5], [-2.4, 5.4, 1.7, 0.35]])
+rise(dojo, dl, [[-8.6, -5.8, 2.6, 0.8], [9.0, -2.4, 2.4, 0.5], [2.0, -9.4, 2.4, 0.6], [8.4, 4.8, 2.6, 0.6], [-2.6, 9.0, 1.9, 0.4]])
+rise(hamlet, hl, [[-8.6, -2.6, 2.4, 0.7], [8.4, 0.6, 2.2, 0.6], [4.0, 7.6, 2.4, 0.6], [-8.0, 6.6, 2.0, 0.45]])
+rise(sanctuary, sl, [[-7.6, -4.8, 3.4, 1.2], [-1.2, -7.4, 2.4, 0.7], [7.0, -5.2, 2.4, 0.7], [7.6, 3.2, 2.2, 0.6], [-2.6, 7.4, 2.6, 0.7], [-10.2, 3.6, 2.6, 0.8], [2.2, 7.8, 1.8, 0.35]])
+rise(spring, spl, [[-2.4, 1.6, 2.2, 0.9], [2.2, 1.4, 1.8, 0.6], [-1.2, -2.6, 1.8, 0.5]])
+rise(greatTree, gtl, [[-15.0, -3.6, 5.0, 1.7], [14.6, -9.2, 5.4, 2.0], [5.0, -14.8, 4.4, 1.4], [15.2, 7.4, 5.2, 1.8], [-14.2, 9.4, 5.4, 1.9], [-1.0, 15.4, 4.4, 1.3], [-6.6, -14.4, 3.2, 0.8], [0.0, -3.0, 5.6, 0.35]])
+rise(mountain, mnl, [[-19.6, 13.6, 7.0, 2.6], [-21.4, 6.0, 5.0, 2.0], [22.6, 9.6, 6.0, 2.3], [-12.2, 19.0, 4.6, 1.4], [16.8, 18.6, 5.0, 1.7], [23.2, 1.2, 5.0, 2.0]])
 
 /** Set by the builders: footprints, yards and paving that keep grass and scatter away (L unset = any level). */
 export const groundBlocks: { L?: Level; fn: (x: number, z: number) => boolean }[] = []
@@ -592,7 +754,10 @@ export const groundBlocks: { L?: Level; fn: (x: number, z: number) => boolean }[
 export function isFree(L: Level, x: number, z: number, margin = 0.3) {
   if (radialT(L, x, z) > 1 - margin / 8) return false
   if (pondDist(L, x, z) < 1.12) return false
-  if (distToPolyline(x, z, L.stream) < L.streamWidth + 0.15) return false
+  if (streamDist(L, x, z) < L.streamWidth + 0.15) return false
+  if (L.basins) for (const b of L.basins) if (pondDist(b, x, z) < 1.12 || distToPolyline(x, z, b.stream) < b.streamWidth + 0.15) return false
+  // nothing roots on the mountain's bare rock faces
+  if (L.name === 'mountain' && steepness(L, x, z) > 0.95) return false
   for (const p of L.paths) if (distToPolyline(x, z, p.pts) < p.w * 0.9) return false
   for (const b of L.blockers) if (Math.hypot(x - b.x, z - b.z) < b.r) return false
   for (const r of L.rects) if (Math.abs(x - r.x) < r.hw && Math.abs(z - r.z) < r.hd) return false

@@ -1,4 +1,4 @@
-// Triplanar rock detail + subtle vertex displacement, patched into MeshStandardMaterial.
+// Triplanar rock detail + subtle vertex displacement, patched into a Lambert (or standard) material.
 // Works with flat shading: the world normal is rebuilt from the (face) normal in the fragment shader.
 import * as THREE from 'three'
 import { injectFog } from '../env/heightFog'
@@ -22,7 +22,7 @@ float rn(vec3 p){
              mix(mix(rh(i+vec3(0,0,1)), rh(i+vec3(1,0,1)), f.x), mix(rh(i+vec3(0,1,1)), rh(i+vec3(1,1,1)), f.x), f.y), f.z);
 }`
 
-export function patchRock<T extends THREE.MeshStandardMaterial>(mat: T, o: RockOpts): T {
+export function patchRock<T extends THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>(mat: T, o: RockOpts): T {
   const { height, normal } = rockDetail()
   const disp = o.disp ?? 0.12
   mat.onBeforeCompile = (s) => {
@@ -84,8 +84,7 @@ export function patchRock<T extends THREE.MeshStandardMaterial>(mat: T, o: RockO
           diffuseColor.rgb *= 0.62 + cavity * 0.5;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.98, 0.9), smoothstep(0.55, 0.8, hx));
           float moss = smoothstep(0.45, 0.8, dn.y + (h - 0.5) * 0.8) * ${(o.moss ?? 0.6).toFixed(3)};
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.33, 0.12) * (0.75 + h * 0.5), moss);
-          roughnessFactor = clamp(roughnessFactor - moss * 0.1 + (0.5 - h) * 0.15, 0.4, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.150, 0.045) * (0.75 + h * 0.5), moss);
         }`,
       )
   }

@@ -4,24 +4,16 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { rng } from '../lib/noise'
 import { windGust } from '../lib/wind'
-import { Tree, type TreeOpts } from './Vegetation'
+import { Tree } from './Vegetation'
+import type { TreeOpts } from './trees'
 import { heightAt, upper } from './world'
 import { SAKURA_XZ } from './placements'
 
 export const SAKURA_POS: [number, number, number] = [SAKURA_XZ[0], heightAt(upper, ...SAKURA_XZ), SAKURA_XZ[1]]
 
 export const SAKURA: TreeOpts = {
-  seed: 12,
-  height: 4.2,
-  lean: [-0.5, 0.6],
-  branches: 8,
-  spread: 3.4,
-  puffs: 5,
-  puffSize: 0.95,
-  flatten: 0.7,
-  colors: ['#d97a9c', '#ffe1ec'],
-  trunkR: 0.34,
-  rise: 0.55,
+  species: 'sakura', seed: 12, height: 6.4, lean: [-0.6, 0.6], spread: 4.3, trunkR: 0.38, limbs: 7, fork: 0.24, leaf: 0.66, dense: 3, roots: 3.2,
+  colors: ['#c67a96', '#f8d2de', '#fff4f7'], bark: '#4d3a37',
 }
 
 export function Sakura() {

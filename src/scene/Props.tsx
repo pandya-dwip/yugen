@@ -1,73 +1,52 @@
 // Lanterns, torii, bridges, cliff stairs, rocks and the quiet traces of the hero who lives here.
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { rockGeometry, taperedTube } from '../lib/geometry'
-import { puffTexture } from '../lib/textures'
+import { mergeGeometries, rockGeometry, taperedTube } from '../lib/geometry'
 import { addWind, windTime } from '../lib/wind'
 import { heightAt, lower, STAIRS, stairAt, upper, type Level } from './world'
-import { geo, mats } from './materials'
+import { casts, geo, mats } from './materials'
 import { SAKURA_POS } from './Sakura'
-import { Chochin } from './Architecture'
 import { env } from '../env/environment'
-import { BRIDGE, bridgeDeckY, LANTERNS, PLANKS, rockSpots, TORII } from './placements'
+import { BRIDGE, bridgeDeckY, PLANKS, rockSpots, TORII } from './placements'
 
 type P3 = [number, number, number]
 const at = (L: Level, x: number, z: number, dy = 0): P3 => [x, heightAt(L, x, z) + dy, z]
-const cone6 = new THREE.ConeGeometry(0.5, 1, 6)
 
-// ---------- glow ----------
-const glowMat = new THREE.SpriteMaterial({ map: puffTexture(), color: '#ffb35c', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })
-
-function Glow({ p, size = 1, seed = 0 }: { p: P3; size?: number; seed?: number }) {
-  const ref = useRef<THREE.Sprite>(null!)
-  useFrame(() => {
-    const t = windTime.value
-    const f = 1 + Math.sin(t * 7 + seed) * 0.04 + Math.sin(t * 13.3 + seed * 2) * 0.03
-    ref.current.scale.setScalar(size * f)
-  })
-  return <sprite ref={ref} position={p} material={glowMat} />
+/** Renders still props once, then swaps them for one merged mesh per material. */
+function Baked({ children }: { children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null)
+  const [meshes, setMeshes] = useState<{ mat: THREE.Material; geo: THREE.BufferGeometry }[] | null>(null)
+  useLayoutEffect(() => {
+    if (meshes) return
+    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>()
+    ref.current!.updateWorldMatrix(true, true)
+    ref.current!.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      const src = m.geometry, g = src.index ? src.toNonIndexed() : src.clone(), mat = m.material as THREE.Material & { vertexColors?: boolean }
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k) && !(k === 'color' && mat.vertexColors)) g.deleteAttribute(k)
+      if (mat.vertexColors) g.deleteAttribute('uv')
+      else if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2))
+      g.applyMatrix4(m.matrixWorld)
+      if (!parts.has(mat)) parts.set(mat, [])
+      parts.get(mat)!.push(g)
+    })
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMeshes([...parts].map(([mat, list]) => ({ mat, geo: mergeGeometries(list)! })))
+  }, [meshes])
+  return <group ref={ref}>{meshes ? meshes.map(({ mat, geo }, i) => <mesh key={i} geometry={geo} material={mat} castShadow={casts(mat)} receiveShadow />) : children}</group>
 }
 
-// ---------- stone lanterns ----------
-/** Kasuga-dōrō: tall pillar lantern. */
-function Kasuga({ p, s = 1, r = 0 }: { p: P3; s?: number; r?: number }) {
+/** Red paper lantern hanging from a beam. */
+function Chochin({ p }: { p: P3 }) {
   const M = mats()
   return (
-    <group position={p} scale={s} rotation-y={r}>
-      <mesh geometry={geo.cyl6} position-y={0.08} scale={[0.62, 0.16, 0.62]} material={M.stone} castShadow receiveShadow />
-      <mesh geometry={geo.cyl6} position-y={0.22} scale={[0.46, 0.12, 0.46]} material={M.stone} castShadow />
-      <mesh geometry={geo.cyl} position-y={0.75} scale={[0.2, 1.0, 0.2]} material={M.stoneMoss} castShadow />
-      <mesh geometry={geo.cyl6} position-y={1.3} scale={[0.52, 0.12, 0.52]} material={M.stone} castShadow />
-      <mesh geometry={geo.cyl6} position-y={1.55} scale={[0.36, 0.38, 0.36]} material={M.paper} />
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} geometry={geo.box} position-y={1.55} rotation-y={(i * Math.PI) / 3} scale={[0.4, 0.4, 0.06]} material={M.stone} castShadow />
-      ))}
-      <mesh geometry={cone6} position-y={1.92} scale={[0.88, 0.36, 0.88]} material={M.stoneMoss} castShadow />
-      <mesh geometry={geo.sphere} position-y={2.16} scale={0.16} material={M.stone} castShadow />
-      <mesh geometry={cone6} position-y={2.27} scale={[0.1, 0.12, 0.1]} material={M.stone} />
-      <Glow p={[0, 1.55, 0]} size={1.4} seed={p[0]} />
-    </group>
-  )
-}
-
-/** Yukimi-dōrō: wide-roofed snow-viewing lantern on three legs. */
-function Yukimi({ p, s = 1, r = 0 }: { p: P3; s?: number; r?: number }) {
-  const M = mats()
-  return (
-    <group position={p} scale={s} rotation-y={r}>
-      {[0, 1, 2].map((i) => {
-        const a = (i / 3) * Math.PI * 2
-        return <mesh key={i} geometry={geo.cyl6} position={[Math.cos(a) * 0.32, 0.3, Math.sin(a) * 0.32]} rotation={[Math.sin(a) * 0.25, 0, -Math.cos(a) * 0.25]} scale={[0.1, 0.64, 0.1]} material={M.stone} castShadow />
-      })}
-      <mesh geometry={geo.cyl6} position-y={0.66} scale={[0.6, 0.1, 0.6]} material={M.stone} castShadow />
-      <mesh geometry={geo.cyl6} position-y={0.86} scale={[0.4, 0.32, 0.4]} material={M.paper} />
-      {[0, 1, 2].map((i) => (
-        <mesh key={i} geometry={geo.box} position-y={0.86} rotation-y={(i * Math.PI) / 3} scale={[0.44, 0.34, 0.06]} material={M.stone} castShadow />
-      ))}
-      <mesh geometry={cone6} position-y={1.18} scale={[1.45, 0.34, 1.45]} material={M.stoneMoss} castShadow />
-      <mesh geometry={geo.sphere} position-y={1.38} scale={0.17} material={M.stone} castShadow />
-      <Glow p={[0, 0.86, 0]} size={1.3} seed={p[2]} />
+    <group position={p}>
+      <mesh geometry={geo.cyl6} scale={[0.01, 0.3, 0.01]} position-y={0.15} material={M.dark} />
+      <mesh geometry={geo.sphere} scale={[0.32, 0.42, 0.32]} position-y={-0.18} material={M.glowPaper} />
+      <mesh geometry={geo.cyl} scale={[0.2, 0.05, 0.2]} position-y={0.03} material={M.lacquerDark} />
+      <mesh geometry={geo.cyl} scale={[0.2, 0.05, 0.2]} position-y={-0.4} material={M.lacquerDark} />
     </group>
   )
 }
@@ -175,9 +154,7 @@ function taperedArch(len: number, ya: number, yb: number, arch: number) {
 }
 
 // ---------- cliff stairs ----------
-function Stairs() {
-  const ref = useRef<THREE.InstancedMesh>(null)
-  const { steps, rope, posts } = useMemo(() => {
+function stairParts() {
     const steps: THREE.Matrix4[] = [], ropePts: THREE.Vector3[] = [], posts: P3[] = []
     for (let i = 0; i < STAIRS.steps; i++) {
       const { a, r: rr, y } = stairAt(i / (STAIRS.steps - 1))
@@ -194,7 +171,19 @@ function Stairs() {
       }
     }
     return { steps, rope: taperedTube(new THREE.CatmullRomCurve3(ropePts), 120, 5, 0.03, 0.03), posts }
-  }, [])
+}
+function StairPosts() {
+  const { rope, posts } = useMemo(stairParts, []), M = mats()
+  return (
+    <group>
+      {posts.map((p, i) => <mesh key={i} geometry={geo.cyl6} position={p} scale={[0.09, 0.9, 0.09]} material={M.woodDark} />)}
+      <mesh geometry={rope} material={M.rope} />
+    </group>
+  )
+}
+function Stairs() {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  const { steps } = useMemo(stairParts, [])
   useLayoutEffect(() => {
     steps.forEach((m, i) => ref.current!.setMatrixAt(i, m))
     ref.current!.instanceMatrix.needsUpdate = true
@@ -207,13 +196,7 @@ function Stairs() {
     return g
   }, [])
   return (
-    <group>
-      <instancedMesh ref={ref} args={[stepGeo, M.vertexFlat, steps.length]} castShadow receiveShadow />
-      {posts.map((p, i) => (
-        <mesh key={i} geometry={geo.cyl6} position={p} scale={[0.09, 0.9, 0.09]} material={M.woodDark} castShadow />
-      ))}
-      <mesh geometry={rope} material={M.rope} />
-    </group>
+    <instancedMesh ref={ref} args={[stepGeo, M.vertexFlat, steps.length]} castShadow receiveShadow />
   )
 }
 
@@ -290,7 +273,7 @@ function Banner({ p, r = 0 }: { p: P3; r?: number }) {
   const { cloth, clothMat } = useMemo(() => {
     const g = new THREE.PlaneGeometry(0.6, 1.8, 6, 12)
     g.translate(0.32, 0, 0)
-    const m = new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 1, side: THREE.DoubleSide })
+    const m = new THREE.MeshLambertMaterial({ map: bannerTexture(), side: THREE.DoubleSide })
     return { cloth: g, clothMat: addWind(m, 0.12, 'position.x * position.x * 2.0') }
   }, [])
   return (
@@ -341,7 +324,7 @@ function Memorial({ p }: { p: P3 }) {
 /** Tsukubai: stone basin fed by a bamboo pipe — the lower garden's water collection. */
 function Tsukubai({ p }: { p: P3 }) {
   const M = mats()
-  const bamboo = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8fae55', roughness: 0.6 }), [])
+  const bamboo = useMemo(() => new THREE.MeshLambertMaterial({ color: '#8fae55' }), [])
   return (
     <group position={p} rotation-y={0.8}>
       <mesh geometry={geo.cyl6} position-y={0.22} scale={[0.75, 0.44, 0.75]} material={M.stoneMoss} castShadow receiveShadow />
@@ -378,20 +361,19 @@ function Planks({ a, b, L }: { a: [number, number]; b: [number, number]; L: Leve
 export function Props() {
   return (
     <group>
-      {LANTERNS.map((l, i) => {
-        const C = l.kind === 'kasuga' ? Kasuga : Yukimi
-        return <C key={i} p={at(l.L, l.x, l.z, l.dy ?? 0)} s={l.s} r={l.r} />
-      })}
-      <Torii p={at(upper, TORII.x, TORII.z, -0.05)} r={Math.atan2(TORII.dir[0], TORII.dir[1])} />
-      <Bridge a={BRIDGE.a} b={BRIDGE.b} />
-      <Planks a={PLANKS.a} b={PLANKS.b} L={lower} />
+      <Baked>
+        <Torii p={at(upper, TORII.x, TORII.z, -0.05)} r={Math.atan2(TORII.dir[0], TORII.dir[1])} />
+        <Bridge a={BRIDGE.a} b={BRIDGE.b} />
+        <Planks a={PLANKS.a} b={PLANKS.b} L={lower} />
+        <Makiwara p={at(upper, -7.3, 0.7)} />
+        <Memorial p={at(upper, SAKURA_POS[0] + 1.3, SAKURA_POS[2] - 1.5)} />
+        <Tsukubai p={at(lower, 1.25, 12.2)} />
+        <StairPosts />
+      </Baked>
       <Stairs />
       <Rocks />
-      <Makiwara p={at(upper, -7.3, 0.7)} />
       <Banner p={at(upper, -5.9, 0.2)} r={-0.3} />
       <Banner p={at(upper, -0.6, -0.1)} r={0.2} />
-      <Memorial p={at(upper, SAKURA_POS[0] + 1.3, SAKURA_POS[2] - 1.5)} />
-      <Tsukubai p={at(lower, 1.25, 12.2)} />
     </group>
   )
 }
@@ -410,7 +392,6 @@ export function LanternLights() {
     const lamps = env.u.uLamps.value
     // intensity only — the light count never changes, so no shader recompiles as lamps fade
     refs.current.forEach((l, k) => l && (l.intensity = lights[k].i * lamps * 1.4 * (1 + Math.sin(t * 6 + k * 3) * 0.06)))
-    glowMat.opacity = 0.62 * lamps
   })
   return (
     <group>

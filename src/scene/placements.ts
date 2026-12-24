@@ -1,6 +1,6 @@
 // Hand-placed props shared by their components and by the baked ground ambient occlusion.
 import { rng } from '../lib/noise'
-import { distToPolyline, heightAt, isFree, LEVELS, lower, pondDist, upper, village, type Level } from './world'
+import { distToPolyline, dl, heightAt, hl, ml, sl, vl, isFree, LEVELS, lower, mountain, pondDist, radialT, steepness, upper, village, type Level } from './world'
 import { VGROVES, VSHRUBS, VTREES } from './village'
 import { DGROVES, DROCKS, DSHRUBS, DTREES } from './districts'
 import { EXP_GROVES, EXP_ROCKS, EXP_SHRUBS, EXP_TREES } from './expansion'
@@ -29,17 +29,32 @@ export const PLANKS = { a: [5.45, 12.35] as [number, number], b: [4.6, 13.35] as
 
 export const TORII = { x: 9.25, z: 3.55, dir: [10.7 - 8.2, 2.7 - 4.6] as [number, number] }
 
-export type TreeKind = 'pine' | 'pine2' | 'maple' | 'maple2' | 'green' | 'mapleSmall' | 'blossom'
-export const TREES: { kind: TreeKind; L: Level; x: number; z: number; rot?: number; s?: number }[] = [
+export type TreeKind = 'pine' | 'pine2' | 'maple' | 'maple2' | 'green' | 'mapleSmall' | 'blossom' | 'weeping' | 'cedar'
+interface TreeSpot { kind: TreeKind; L: Level; x: number; z: number; rot?: number; s?: number }
+/** A tree set on a cliff, over the rim or in a path moves to the nearest sound ground. */
+function settle(t: TreeSpot): TreeSpot {
+  const { L } = t
+  const sound = (x: number, z: number) =>
+    radialT(L, x, z) < 0.94 && (L !== mountain || steepness(L, x, z, 0.5) < 0.75) && !L.paths.some((p) => distToPolyline(x, z, p.pts) < p.w + 0.35) &&
+    pondDist(L, x, z) > 1.2 && distToPolyline(x, z, L.stream) > L.streamWidth + 0.4 && !L.pads?.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 0.6)
+  if (L === upper || sound(t.x, t.z)) return t
+  for (let d = 0.4; d < 5; d += 0.4)
+    for (let a = 0; a < 6.28; a += 0.4) {
+      const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d
+      if (sound(x, z)) return { ...t, x, z }
+    }
+  return t
+}
+export const TREES: TreeSpot[] = [
   { kind: 'pine', L: upper, x: 6.4, z: -6.4, rot: 0.4 },
   { kind: 'pine2', L: upper, x: -1.2, z: -8.6, rot: 2.1 },
-  { kind: 'maple', L: upper, x: -7.4, z: 3.6 },
+  { kind: 'maple', L: upper, x: -8.3, z: 4.6, s: 0.85 },
   { kind: 'maple2', L: upper, x: 7.9, z: 0.6, rot: 1.3 },
   { kind: 'green', L: upper, x: -8.4, z: -2.4 },
   { kind: 'mapleSmall', L: lower, x: -3.6, z: 13.0 },
-  ...VTREES.map((t) => ({ ...t, L: village })),
-  ...DTREES,
-  ...EXP_TREES,
+  ...VTREES.map((t) => settle({ ...t, L: village })),
+  ...DTREES.map(settle),
+  ...EXP_TREES.map(settle),
 ]
 
 export const SHRUBS: [Level, number, number, number][] = [
@@ -59,6 +74,9 @@ export const GROVES: [Level, number, number, number, number][] = [
   ...DGROVES,
   ...EXP_GROVES,
 ]
+
+/** where the island's people stand */
+const OCCUPIED = [ml(5.0, 5.8), dl(-5.6, 7.2), hl(-5.6, 7.8), sl(-2.0, -4.4), vl(-3.6, 4.1)]
 
 export interface RockSpot { L: Level; x: number; z: number; s: number; sy?: number; dy?: number; ry?: number }
 let rockCache: RockSpot[] | undefined
@@ -103,7 +121,10 @@ export function rockSpots() {
       const x = L.cx + Math.cos(a) * d, z = L.cz + Math.sin(a) * d
       if (!isFree(L, x, z, 0.6) || pondDist(L, x, z) < 1.4) continue
       const edge = d / L.radius(a) > 0.85
-      out.push({ L, x, z, s: edge ? 0.4 + r() * 0.6 : 0.12 + r() * 0.22, sy: 0.6 + r() * 0.5 })
+      const s = edge ? 0.4 + r() * 0.6 : 0.12 + r() * 0.22
+      if (L.paths.some((p) => distToPolyline(x, z, p.pts) < p.w + s)) continue // never in anyone's way
+      if (OCCUPIED.some(([a, b]) => Math.hypot(x - a, z - b) < 1.6 + s)) continue
+      out.push({ L, x, z, s, sy: 0.6 + r() * 0.5 })
       n++
     }
   }

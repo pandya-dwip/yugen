@@ -3,11 +3,12 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from '../lib/geometry'
 import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { greatTree, hamlet, LEVELS, lower, mountain, MOUNTAIN_FALLS, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { distToPolyline, greatTree, hamlet, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -75,7 +76,7 @@ function surfaceMaterial() {
         vec3 sky = mix(uHorizon, uZenith, smoothstep(0.0, 0.6, r.y));
         // body colour by depth, lit by ambient + key light
         float d = clamp(vDepth, 0.0, 1.0);
-        vec3 shallow = vec3(0.20, 0.58, 0.55), deep = vec3(0.03, 0.24, 0.30);
+        vec3 shallow = vec3(0.24, 0.42, 0.36), deep = vec3(0.025, 0.15, 0.18);
         vec3 body = mix(shallow, deep, smoothstep(0.0, 0.9, d)) * (uAmbient * 0.9 + uKeyColor * 0.12);
         body *= 0.92 + vnoise(p * 0.8 + n.xz * 2.0) * 0.16; // subtle refraction-like tint wobble
         vec3 col = mix(body, sky * 0.9, fres * 0.75);
@@ -84,10 +85,13 @@ function surfaceMaterial() {
         // warm lantern shimmer at night
         col += vec3(1.0, 0.6, 0.25) * uLamps * smoothstep(0.75, 0.95, vnoise(p * 3.0 + n.xz * 6.0)) * 0.06;
         // foam: along streams and a soft shore line
-        float foam = smoothstep(0.62, 0.82, vnoise((p - vFlow * uTime * 1.4) * 6.0 + n.xz)) * min(speed * 2.0, 1.0);
-        foam += smoothstep(0.12, 0.0, d) * smoothstep(0.4, 0.75, vnoise(p * 7.0 + uTime * 0.3)) * 0.6;
+        // thin streaks drawn out along the current, only where it runs fast
+        vec2 fd = speed > 0.01 ? vFlow / speed : vec2(1.0, 0.0);
+        vec2 sq = vec2(dot(p, fd) * 1.3 - uTime * speed * 2.6, dot(p, vec2(-fd.y, fd.x)) * 7.0) + n.xz;
+        float foam = smoothstep(0.66, 0.92, vnoise(sq) * 0.7 + vnoise(sq * 2.3) * 0.3) * smoothstep(0.2, 0.55, speed) * 0.8;
+        foam += smoothstep(0.1, 0.0, d) * smoothstep(0.35, 0.75, vnoise(p * 5.0 + uTime * 0.25)) * 0.5;
         col += foam * 0.35 * uAmbient;
-        float a = mix(0.42, 0.9, smoothstep(0.0, 0.7, d)) + fres * 0.25 + foam * 0.2;
+        float a = mix(0.12, 0.93, smoothstep(0.0, 0.62, d)) + fres * 0.35 * smoothstep(0.0, 0.15, d) + foam * 0.3;
         gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -96,52 +100,55 @@ function surfaceMaterial() {
   })
 }
 
-function surfaceGeometry(L: Level, y: number) {
+/**
+ * Water fills whatever the ground leaves open: a fine grid over every pond and stream, kept only where the bed lies
+ * below the surface, with the true depth at each vertex. Shorelines therefore follow the carved banks exactly.
+ */
+function surfaceGeometry(L: Level, y: number, P: Pick<Level, 'cx' | 'cz' | 'span' | 'pond' | 'stream' | 'streamWidth'> = L, dry?: (x: number, z: number) => boolean) {
+  const S = P.span > 22 ? 0.3 : 0.2
+  const reach = (x: number, z: number) => pondDist(P, x, z) < (P === L ? 1.45 : 1.15) || distToPolyline(x, z, P.stream) < P.streamWidth * (P === L ? 1.5 : 1.1) + 0.2
+  const n = Math.ceil((P.span * 2) / S), at = (i: number) => i * S - P.span
   const pos: number[] = [], flow: number[] = [], depth: number[] = [], idx: number[] = []
-  const push = (x: number, z: number, fx: number, fz: number, d: number) => {
+  const id = new Map<number, number>(), bedAt = new Map<number, number>()
+  const bed = (i: number, j: number) => {
+    const k = i * (n + 2) + j
+    let v = bedAt.get(k)
+    if (v === undefined) {
+      const x = P.cx + at(i), z = P.cz + at(j)
+      v = reach(x, z) && !dry?.(x, z) && radialT(L, x, z) < 1 + S / 6 ? y - heightAt(L, x, z) : -9
+      bedAt.set(k, v)
+    }
+    return v
+  }
+  const vert = (i: number, j: number) => {
+    const k = i * (n + 2) + j, had = id.get(k)
+    if (had !== undefined) return had
+    let x = P.cx + at(i), z = P.cz + at(j)
+    const dx = x - L.cx, dz = z - L.cz, a = Math.atan2(dz, dx), R = L.radius(a) + 0.06, r = Math.hypot(dx, dz)
+    if (r > R - S * 0.7) (x = L.cx + (dx / r) * R), (z = L.cz + (dz / r) * R) // meet the rim cleanly, no stair-steps
+    // flow follows the nearest reach of the stream, dying out toward the middle of the pond and along the banks
+    let fx = 0, fz = 0, best = Infinity
+    for (let q = 0; q < P.stream.length - 1; q++) {
+      const [ax, az] = P.stream[q], [bx, bz] = P.stream[q + 1], d = distToPolyline(x, z, [P.stream[q], P.stream[q + 1]])
+      const w = 1 / (0.15 + d * d), l = Math.hypot(bx - ax, bz - az)
+      fx += ((bx - ax) / l) * w
+      fz += ((bz - az) / l) * w
+      best = Math.min(best, d)
+    }
+    const l = Math.hypot(fx, fz) || 1, sp = 0.62 * Math.max(0, 1 - best / (P.streamWidth * 1.7)) * Math.min(1, 0.35 + pondDist(P, x, z) * 0.45)
     pos.push(x, y, z)
-    flow.push(fx, fz)
-    depth.push(d)
+    flow.push((fx / l) * sp, (fz / l) * sp)
+    depth.push(Math.max(0, y - heightAt(L, x, z)) / 0.75)
+    id.set(k, pos.length / 3 - 1)
     return pos.length / 3 - 1
   }
-  // pond: centre is deep, rim shallow (rings give the depth gradient)
-  const N = 48, RINGS = [0.45, 0.85, 1.35]
-  const c = push(L.pond.x, L.pond.z, 0, 0, 1)
-  let prevRing: number[] = []
-  RINGS.forEach((rk, k) => {
-    const ring: number[] = []
-    for (let i = 0; i <= N; i++) {
-      const a = (i / N) * Math.PI * 2
-      ring.push(push(L.pond.x + Math.cos(a) * L.pond.r * rk, L.pond.z + Math.sin(a) * L.pond.r * rk, 0.02, 0.02, [0.85, 0.35, 0][k]))
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++) {
+      const d = [bed(i, j), bed(i + 1, j), bed(i, j + 1), bed(i + 1, j + 1)]
+      if (Math.max(...d) < -0.02 || Math.max(...d) === -9) continue
+      const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), e = vert(i + 1, j + 1)
+      idx.push(a, c, b, b, c, e)
     }
-    for (let i = 0; i < N; i++) {
-      if (k === 0) idx.push(c, ring[i + 1], ring[i])
-      else idx.push(prevRing[i], prevRing[i + 1], ring[i], ring[i], prevRing[i + 1], ring[i + 1])
-    }
-    prevRing = ring
-  })
-  // stream ribbon (left / centre / right) with flow along its tangent
-  const pts = L.stream.length >= 2 ? L.stream : []
-  const dense: V2[] = []
-  for (let i = 0; i < pts.length - 1; i++)
-    for (let k = 0; k < 10; k++) {
-      const t = k / 10
-      dense.push([pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t])
-    }
-  if (pts.length) dense.push(pts[pts.length - 1])
-  const w = L.streamWidth * 1.15
-  let prev = -1
-  for (let i = 0; i < dense.length; i++) {
-    const a = dense[Math.max(0, i - 1)], b = dense[Math.min(dense.length - 1, i + 1)]
-    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz)
-    const tx = dx / l, tz = dz / l
-    const sp = 0.5 + (i / dense.length) * 0.3 // speeds up toward the edge
-    const l0 = push(dense[i][0] - tz * w, dense[i][1] + tx * w, tx * sp, tz * sp, 0)
-    push(dense[i][0], dense[i][1], tx * sp, tz * sp, 0.5)
-    push(dense[i][0] + tz * w, dense[i][1] - tx * w, tx * sp, tz * sp, 0)
-    if (prev >= 0) idx.push(prev, l0, prev + 1, prev + 1, l0, l0 + 1, prev + 1, l0 + 1, prev + 2, prev + 2, l0 + 1, l0 + 2)
-    prev = l0
-  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 2))
@@ -235,7 +242,7 @@ function fallMaterial(len: number, fade: number, rate: number, layer: number) {
         // ragged, breaking edges
         float edgeN = vnoise(vec2(y * 2.0 - uTime * uRate * 0.5, vUv.x * 3.0)) * 0.12;
         float edge = smoothstep(0.0 + edgeN, 0.2 + edgeN, vUv.x) * smoothstep(1.0 - edgeN, 0.8 - edgeN, vUv.x);
-        vec3 deep = vec3(0.22, 0.55, 0.60), white = vec3(0.92, 0.96, 1.0);
+        vec3 deep = vec3(0.30, 0.50, 0.54), white = vec3(0.92, 0.96, 1.0);
         float foam = smoothstep(0.4, 0.85, streak) * (0.55 + k * 0.6)
           + smoothstep(0.72, 1.0, k) * (1.0 - uFade) * (0.7 + vnoise(vec2(vUv.x * 14.0, y * 3.0 - uTime * 6.0)) * 0.6)
           + smoothstep(0.08, 0.0, y) * 0.6;
@@ -368,7 +375,17 @@ function Mist({ x, y, z, count = 50, spread = 1.0 }: { x: number; y: number; z: 
 }
 
 export function Water() {
-  const geos = useMemo(() => LEVELS.map((L) => surfaceGeometry(L, waterY(L))), [])
+  const geos = useMemo(() => LEVELS.map((L) => {
+    const main = surfaceGeometry(L, waterY(L))
+    if (!L.basins) return main
+    const pools = L.basins.map((b) => {
+      const e = b.stream[b.stream.length - 1], q = b.stream[b.stream.length - 2]
+      // stop at the edge it pours over, and where it joins the river's own surface
+      const dry = (x: number, z: number) => (b.lip ? (x - e[0]) * (e[0] - q[0]) + (z - e[1]) * (e[1] - q[1]) > 0 : pondDist(L, x, z) < 1.4 || distToPolyline(x, z, L.stream) < L.streamWidth * 1.5)
+      return surfaceGeometry(L, L.topY + b.y, { ...b, cx: b.pond.x, cz: b.pond.z, span: 5 }, dry)
+    })
+    return mergeGeometries([main, ...pools])!
+  }), [])
   const mat = useMemo(surfaceMaterial, [])
 
   const lowerEnd = lower.stream[lower.stream.length - 1]
@@ -405,10 +422,6 @@ export function Water() {
         return <Fall key={L.name} start={[e[0], waterY(L), e[1]]} dir={[(e[0] - m[0]) / d, (e[1] - m[1]) / d]} speed={L === mountain ? 1.8 : 1.2} time={L === mountain ? 2.6 : 2.0} w0={L.streamWidth * 0.9} w1={L.streamWidth * (L === mountain ? 1.7 : 1.5)} fade={1} rate={3.2} />
       })}
       {/* Mountain River Village: high sanctuary headwater pond + massive main waterfall + 2 flanking cascades + mist */}
-      <mesh position={[MOUNTAIN_FALLS.headPond.x, MOUNTAIN_FALLS.headPond.y, MOUNTAIN_FALLS.headPond.z]} rotation-x={-Math.PI / 2} renderOrder={1}>
-        <circleGeometry args={[MOUNTAIN_FALLS.headPond.r, 32]} />
-        <meshStandardMaterial color="#2b7a78" roughness={0.14} metalness={0.18} transparent opacity={0.92} />
-      </mesh>
       <Fall start={MOUNTAIN_FALLS.main.start} dir={MOUNTAIN_FALLS.main.dir} speed={MOUNTAIN_FALLS.main.speed} time={MOUNTAIN_FALLS.main.time} w0={MOUNTAIN_FALLS.main.w0} w1={MOUNTAIN_FALLS.main.w1} rate={4.6} />
       <Splash x={MOUNTAIN_FALLS.main.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.main.land[1]} r={3.2} />
       <Droplets x={MOUNTAIN_FALLS.main.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.main.land[1]} count={120} />

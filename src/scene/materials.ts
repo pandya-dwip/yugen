@@ -1,16 +1,21 @@
 // Shared materials — created once and reused across every component.
 import * as THREE from 'three'
-import { roofTexture, shojiTexture, thatchTexture, woodTexture } from '../lib/textures'
+import { barkTexture, roofTexture, thatchTexture, woodTexture } from '../lib/textures'
 import { patchRock } from '../lib/rockShader'
 import { addWind } from '../lib/wind'
+import { leafMaterial } from '../lib/foliage'
 
 let cache: ReturnType<typeof make> | undefined
 export const TREE_WEIGHT = 'pow(max(position.y, 0.0) * 0.3, 2.0)'
 
+// Timber, tile, plaster, cloth and stone are matte: Lambert lit by the same sky irradiance looks alike at a fraction of the
+// per-pixel cost. Only lacquer, metal and still water keep the full physical model.
 function make() {
   const wood = woodTexture()
   // the grain doubles as a bump map: warm hand-planed wood keeps its look but catches light along the grain
-  const woodMat = (color: string, rough = 0.85) => new THREE.MeshStandardMaterial({ map: wood, bumpMap: wood, bumpScale: 1.6, color, roughness: rough })
+  const woodMat = (color: string) => new THREE.MeshLambertMaterial({ map: wood, bumpMap: wood, bumpScale: 1.6, color })
+  const tile = roofTexture()
+  const tileMat = (color: string) => new THREE.MeshLambertMaterial({ map: tile, bumpMap: tile, bumpScale: 2.2, color, side: THREE.DoubleSide })
   return {
     woodDark: woodMat('#6b4a32'),
     woodWarm: woodMat('#b98a5c'),
@@ -18,68 +23,67 @@ function make() {
     woodAged: woodMat('#8a6a4c'),
     lacquer: new THREE.MeshStandardMaterial({ color: '#b3332a', roughness: 0.55 }),
     lacquerDark: new THREE.MeshStandardMaterial({ color: '#2a1b16', roughness: 0.6 }),
-    stone: patchRock(new THREE.MeshStandardMaterial({ color: '#a8a398', roughness: 0.95, flatShading: true }), { mode: 'object', disp: 0, scale: 0.9, moss: 0.35, normal: 0.7 }),
-    stoneMoss: patchRock(new THREE.MeshStandardMaterial({ color: '#9a9c84', roughness: 0.95, flatShading: true }), { mode: 'object', disp: 0, scale: 0.9, moss: 0.75, normal: 0.7 }),
-    plaster: new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.95 }),
-    shoji: new THREE.MeshStandardMaterial({
-      map: shojiTexture(),
-      emissive: new THREE.Color('#ffb860'),
-      emissiveMap: shojiTexture(),
-      emissiveIntensity: 0.06,
-      roughness: 0.9,
-    }),
-    roof: (() => {
-      const t = roofTexture()
-      return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 2.5, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide })
-    })(),
-    roofEdge: new THREE.MeshStandardMaterial({ color: '#2c353f', roughness: 0.55, metalness: 0.15 }),
-    thatch: new THREE.MeshStandardMaterial({ map: thatchTexture(), bumpMap: thatchTexture(), bumpScale: 3, roughness: 1, side: THREE.DoubleSide }),
-    rafter: new THREE.MeshStandardMaterial({ map: wood, color: '#7a5a3e', roughness: 0.9, side: THREE.DoubleSide }),
-    rope: new THREE.MeshStandardMaterial({ color: '#d8c79a', roughness: 1 }),
-    paper: new THREE.MeshStandardMaterial({ color: '#fff4dc', emissive: '#ffcf80', emissiveIntensity: 0.8, roughness: 1 }),
-    glowPaper: new THREE.MeshStandardMaterial({ color: '#e0502e', emissive: '#ff7a3a', emissiveIntensity: 0.9, roughness: 0.8 }),
+    stone: patchRock(new THREE.MeshLambertMaterial({ color: '#a8a398', flatShading: true }), { mode: 'object', disp: 0, scale: 0.9, moss: 0.35, normal: 0.7 }),
+    stoneMoss: patchRock(new THREE.MeshLambertMaterial({ color: '#9a9c84', flatShading: true }), { mode: 'object', disp: 0, scale: 0.9, moss: 0.75, normal: 0.7 }),
+    /** stones lying on or in the ground: they never throw a visible shadow */
+    paving: patchRock(new THREE.MeshLambertMaterial({ color: '#a19d8e', flatShading: true }), { mode: 'object', disp: 0, scale: 0.9, moss: 0.35, normal: 0.7 }),
+    plaster: new THREE.MeshLambertMaterial({ color: '#efe6d2' }),
+    /** plain rice paper; its lattice is modelled */
+    washi: new THREE.MeshLambertMaterial({ color: '#efe3c8', emissive: '#ffb860', emissiveIntensity: 0.05 }),
+    /** kawara: slate for most houses, weathered brown for the village, verdigris copper for the shrines */
+    roof: tileMat('#7c7874'),
+    roofBrown: tileMat('#86705f'),
+    roofGreen: tileMat('#6f9486'),
+    roofEdge: new THREE.MeshLambertMaterial({ color: '#3e3c3b' }),
+    roofEdgeBrown: new THREE.MeshLambertMaterial({ color: '#473a32' }),
+    roofEdgeGreen: new THREE.MeshLambertMaterial({ color: '#3f5c53' }),
+    thatch: new THREE.MeshLambertMaterial({ color: '#a59c8e', map: thatchTexture(), bumpMap: thatchTexture(), bumpScale: 3, side: THREE.DoubleSide }),
+    rafter: new THREE.MeshLambertMaterial({ map: wood, color: '#7a5a3e', side: THREE.DoubleSide }),
+    rope: new THREE.MeshLambertMaterial({ color: '#b5a071' }),
+    paper: new THREE.MeshLambertMaterial({ color: '#fff4dc', emissive: '#ffcf80', emissiveIntensity: 0.8 }),
+    glowPaper: new THREE.MeshLambertMaterial({ color: '#e0502e', emissive: '#ff7a3a', emissiveIntensity: 0.9 }),
     flame: new THREE.MeshBasicMaterial({ color: '#ffd38a' }),
-    cloth: new THREE.MeshStandardMaterial({ color: '#2d3d6b', roughness: 0.95, side: THREE.DoubleSide }),
-    dark: new THREE.MeshStandardMaterial({ color: '#1c1410', roughness: 1 }),
-    interior: new THREE.MeshStandardMaterial({ color: '#1c1410', emissive: '#ff9a4a', emissiveIntensity: 0, roughness: 1 }),
+    cloth: new THREE.MeshLambertMaterial({ color: '#2d3d6b', side: THREE.DoubleSide }),
+    dark: new THREE.MeshLambertMaterial({ color: '#1c1410' }),
+    interior: new THREE.MeshLambertMaterial({ color: '#1c1410', emissive: '#ff9a4a', emissiveIntensity: 0 }),
     /** trunks & branches bend with the canopy (same weight curve) */
-    treeWood: addWind(new THREE.MeshStandardMaterial({ map: wood, bumpMap: wood, bumpScale: 2, color: '#5e4330', roughness: 0.9 }), 0.06, TREE_WEIGHT, 0),
+    treeWood: addWind(new THREE.MeshLambertMaterial({ map: barkTexture(), bumpMap: barkTexture(), bumpScale: 3, vertexColors: true }), 0.06, TREE_WEIGHT, 0),
     metal: new THREE.MeshStandardMaterial({ color: '#c9ccd2', roughness: 0.25, metalness: 0.9 }),
-    vertex: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+    vertex: new THREE.MeshLambertMaterial({ vertexColors: true }),
     // ---- village ----
-    concrete: new THREE.MeshStandardMaterial({ color: '#e2dbcc', roughness: 0.92 }),
-    concreteDark: new THREE.MeshStandardMaterial({ color: '#9c968c', roughness: 0.9 }),
-    /** window glass: cool by day, warm lit rooms after dusk */
-    glass: new THREE.MeshStandardMaterial({ color: '#33414c', roughness: 0.12, metalness: 0.4, emissive: '#ffbf76', emissiveIntensity: 0 }),
-    siding: woodMat('#b4c1bd', 0.8),
-    charred: woodMat('#3b3735', 0.9),
-    metalRoof: new THREE.MeshStandardMaterial({ color: '#566870', roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }),
-    earthWall: new THREE.MeshStandardMaterial({ color: '#cfae80', roughness: 1 }),
-    hedge: patchRock(new THREE.MeshStandardMaterial({ color: '#557f3c', roughness: 0.95, flatShading: true }), { mode: 'object', disp: 0.05, scale: 2.2, moss: 0, normal: 0.9 }),
-    bamboo: new THREE.MeshStandardMaterial({ color: '#93ad58', roughness: 0.6 }),
-    clothRed: new THREE.MeshStandardMaterial({ color: '#8e2a2e', roughness: 0.95, side: THREE.DoubleSide }),
-    clothOchre: new THREE.MeshStandardMaterial({ color: '#b98a34', roughness: 0.95, side: THREE.DoubleSide }),
-    clothGreen: new THREE.MeshStandardMaterial({ color: '#41603d', roughness: 0.95, side: THREE.DoubleSide }),
-    soil: new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 }),
+    charred: woodMat('#3b3735'),
+    earthWall: new THREE.MeshLambertMaterial({ color: '#cfae80' }),
+    hedge: patchRock(new THREE.MeshLambertMaterial({ color: '#38501f', flatShading: true }), { mode: 'object', disp: 0.05, scale: 2.2, moss: 0, normal: 0.9 }),
+    bamboo: new THREE.MeshLambertMaterial({ color: '#a19a62' }),
+    clothRed: new THREE.MeshLambertMaterial({ color: '#8e2a2e', side: THREE.DoubleSide }),
+    clothOchre: new THREE.MeshLambertMaterial({ color: '#b98a34', side: THREE.DoubleSide }),
+    clothGreen: new THREE.MeshLambertMaterial({ color: '#41603d', side: THREE.DoubleSide }),
+    /** clipped leaves for hedges, pots and vegetable rows (merged with the buildings, so no vertex colour) */
+    leaf: (() => { const m = leafMaterial(0, '0.0', 0, false); m.color.set('#5f7d3a'); return m })(),
+    leafDark: new THREE.MeshLambertMaterial({ color: '#4d6a34' }),
+    soil: new THREE.MeshLambertMaterial({ color: '#5a4030' }),
     basinWater: new THREE.MeshStandardMaterial({ color: '#3f8a86', roughness: 0.1, metalness: 0.2 }),
     gold: new THREE.MeshStandardMaterial({ color: '#d6a842', roughness: 0.3, metalness: 0.85 }),
-    vend: new THREE.MeshStandardMaterial({ color: '#f4f1e8', emissive: '#fff2d6', emissiveIntensity: 0.3, roughness: 0.5 }),
-    vertexFlat: patchRock(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), { mode: 'object', disp: 0.07, scale: 0.9, moss: 0.6 }),
+    vertexFlat: patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'object', disp: 0.07, scale: 0.9, moss: 0.6 }),
   }
 }
 
 export const mats = () => (cache ??= make())
 
+/** surfaces hidden under eaves, set in walls or flat on the ground are left out of the shadow map */
+export const casts = (m: THREE.Material) => {
+  const M = mats()
+  return m !== M.paving && m !== M.washi && m !== M.rafter && m !== M.soil && m !== M.roofEdge && m !== M.roofEdgeBrown && m !== M.roofEdgeGreen
+}
+
 /** Emissive materials driven by the lighting controller: [material, day intensity, night intensity]. */
-export const emissives = (): [THREE.MeshStandardMaterial, number, number][] => {
+export const emissives = (): [THREE.MeshLambertMaterial, number, number][] => {
   const M = mats()
   return [
-    [M.shoji, 0.05, 1.45],
+    [M.washi, 0.04, 1.15],
     [M.paper, 0.04, 2.0],
     [M.glowPaper, 0.08, 2.2],
     [M.interior, 0, 1.6],
-    [M.glass, 0, 1.15],
-    [M.vend, 0.25, 1.4],
   ]
 }
 
