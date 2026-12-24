@@ -347,6 +347,7 @@ export function Bamboo() {
       for (let i = 0; i < n; i++) {
         const a = r() * 6.28, d = Math.sqrt(r()) * rad
         const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d
+        if (L.paths.some((p) => distToPolyline(x, z, p.pts) < p.w * 1.15)) continue
         const [b0, b1] = L.veg.bamboo ?? [0.75, 0.4], s = b0 + r() * b1
         items.push({ x, y: heightAt(L, x, z) - 0.05, z, ry: r() * 6.28, s: 0.9 + r() * 0.3, sy: s, tilt: (r() - 0.5) * 0.12 })
       }

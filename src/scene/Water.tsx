@@ -7,7 +7,7 @@ import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { hamlet, LEVELS, lower, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { greatTree, hamlet, LEVELS, lower, mountain, MOUNTAIN_FALLS, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -400,10 +400,26 @@ export function Water() {
       <Fall start={SPRING_FALL.start} dir={SPRING_FALL.dir} speed={SPRING_FALL.speed} time={SPRING_FALL.time} w0={0.42} w1={0.7} />
       <Splash x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} r={0.9} />
       <Mist x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} count={30} />
-      {[sanctuary, hamlet].map((L) => {
+      {[sanctuary, hamlet, greatTree, mountain].map((L) => {
         const e = L.stream[L.stream.length - 1], m = L.stream[L.stream.length - 2], d = Math.hypot(e[0] - m[0], e[1] - m[1])
-        return <Fall key={L.name} start={[e[0], waterY(L), e[1]]} dir={[(e[0] - m[0]) / d, (e[1] - m[1]) / d]} speed={1.2} time={2.0} w0={L.streamWidth * 0.9} w1={L.streamWidth * 1.5} fade={1} rate={3.2} />
+        return <Fall key={L.name} start={[e[0], waterY(L), e[1]]} dir={[(e[0] - m[0]) / d, (e[1] - m[1]) / d]} speed={L === mountain ? 1.8 : 1.2} time={L === mountain ? 2.6 : 2.0} w0={L.streamWidth * 0.9} w1={L.streamWidth * (L === mountain ? 1.7 : 1.5)} fade={1} rate={3.2} />
       })}
+      {/* Mountain River Village: high sanctuary headwater pond + massive main waterfall + 2 flanking cascades + mist */}
+      <mesh position={[MOUNTAIN_FALLS.headPond.x, MOUNTAIN_FALLS.headPond.y, MOUNTAIN_FALLS.headPond.z]} rotation-x={-Math.PI / 2} renderOrder={1}>
+        <circleGeometry args={[MOUNTAIN_FALLS.headPond.r, 32]} />
+        <meshStandardMaterial color="#2b7a78" roughness={0.14} metalness={0.18} transparent opacity={0.92} />
+      </mesh>
+      <Fall start={MOUNTAIN_FALLS.main.start} dir={MOUNTAIN_FALLS.main.dir} speed={MOUNTAIN_FALLS.main.speed} time={MOUNTAIN_FALLS.main.time} w0={MOUNTAIN_FALLS.main.w0} w1={MOUNTAIN_FALLS.main.w1} rate={4.6} />
+      <Splash x={MOUNTAIN_FALLS.main.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.main.land[1]} r={3.2} />
+      <Droplets x={MOUNTAIN_FALLS.main.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.main.land[1]} count={120} />
+      <Mist x={MOUNTAIN_FALLS.main.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.main.land[1]} count={65} spread={2.4} />
+      <Fall start={MOUNTAIN_FALLS.west.start} dir={MOUNTAIN_FALLS.west.dir} speed={MOUNTAIN_FALLS.west.speed} time={MOUNTAIN_FALLS.west.time} w0={MOUNTAIN_FALLS.west.w0} w1={MOUNTAIN_FALLS.west.w1} rate={4.2} />
+      <Splash x={MOUNTAIN_FALLS.west.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.west.land[1]} r={1.6} />
+      <Mist x={MOUNTAIN_FALLS.west.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.west.land[1]} count={26} spread={1.5} />
+      <Fall start={MOUNTAIN_FALLS.east.start} dir={MOUNTAIN_FALLS.east.dir} speed={MOUNTAIN_FALLS.east.speed} time={MOUNTAIN_FALLS.east.time} w0={MOUNTAIN_FALLS.east.w0} w1={MOUNTAIN_FALLS.east.w1} rate={4.0} />
+      <Splash x={MOUNTAIN_FALLS.east.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.east.land[1]} r={1.4} />
+      <Mist x={MOUNTAIN_FALLS.east.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.east.land[1]} count={22} spread={1.4} />
+      <Mist x={mountain.stream[mountain.stream.length - 1][0]} y={waterY(mountain) - 18} z={mountain.stream[mountain.stream.length - 1][1]} count={28} spread={3.2} />
     </group>
   )
 }

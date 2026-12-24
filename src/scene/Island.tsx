@@ -24,8 +24,9 @@ const paintOf = (L: Level) => ({ upper: paintUpperExtras, lower: paintLowerExtra
 const TAU = Math.PI * 2
 
 function topGeometry(L: Level, B: GroundBounds) {
+  const huge = L.span > 22
   const big = L.span > 14
-  const NR = big ? 96 : L.span > 9 ? 72 : 40, NS = big ? 340 : L.span > 9 ? 240 : 140, LIP = 2
+  const NR = huge ? 104 : big ? 96 : L.span > 9 ? 72 : 40, NS = huge ? 320 : big ? 340 : L.span > 9 ? 240 : 140, LIP = 2
   const pos: number[] = [], uv: number[] = [], idx: number[] = []
   for (let i = 0; i <= NR + LIP; i++) {
     for (let j = 0; j <= NS; j++) {

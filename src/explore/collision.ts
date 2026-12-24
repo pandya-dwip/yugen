@@ -12,6 +12,7 @@ import { TREE_KINDS, type TreeOpts } from '../scene/Vegetation'
 import { heightAt, LEVELS, lower, radialT, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
 import { villageBuild } from '../scene/village'
 import { districtsBuild } from '../scene/districts'
+import { expansionBuilds } from '../scene/expansion'
 
 export const CHAR_R = 0.3
 export const CHAR_H = 1.72
@@ -181,6 +182,7 @@ export function world() {
   solids.push(...v.solids)
   surfs.push(...v.surfs)
   for (const d of districtsBuild()) solids.push(...d.solids), surfs.push(...d.surfs)
+  for (const e of expansionBuilds()) solids.push(...e.solids), surfs.push(...e.surfs)
   return (built = { solids, surfs })
 }
 

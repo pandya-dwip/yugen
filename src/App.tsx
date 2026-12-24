@@ -7,6 +7,7 @@ import { Overlay } from './ui/Overlay'
 import { TimePanel } from './ui/TimePanel'
 import { ExploreUI } from './ui/ExploreUI'
 import { clock } from './env/time'
+import { WORLD_BOUNDS } from './scene/world'
 
 /** Dev benchmark: renders `n` frames back-to-back with a GPU sync, returning ms per frame (not vsync-capped). */
 function bench(n = 40) {
@@ -31,8 +32,8 @@ export function App() {
 
   useEffect(() => {
     if (!ready || !controls.current) return
-    // keep the orbit target near the island so panning never loses it
-    controls.current.setBoundary(new THREE.Box3(new THREE.Vector3(-14, -14, -14), new THREE.Vector3(14, 6, 20)))
+    // allow the free camera target to roam across the entire expanded archipelago
+    controls.current.setBoundary(new THREE.Box3(new THREE.Vector3(...WORLD_BOUNDS.min), new THREE.Vector3(...WORLD_BOUNDS.max)))
     controls.current.setLookAt(...HOME.pos, ...HOME.target, false)
     if (import.meta.env.DEV) Object.assign(window, { cc: controls.current })
   }, [ready])

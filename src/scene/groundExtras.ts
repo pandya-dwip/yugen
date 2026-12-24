@@ -4,6 +4,7 @@ import { aoSpots } from './placements'
 import { lower, upper, village, type Level } from './world'
 import { villageBuild } from './village'
 import { districtOf } from './districts'
+import { expansionOf } from './expansion'
 
 type ToPx = (x: number, z: number) => [number, number]
 
@@ -112,8 +113,8 @@ export function paintVillageExtras(g: CanvasRenderingContext2D, toPx: ToPx, s: n
   for (const p of villageBuild().paints) p(g, toPx, s)
 }
 
-/** a district island: baked AO plus the yards, gravel and paving its builder recorded */
+/** a district or expansion island: baked AO plus the yards, gravel and paving its builder recorded */
 export const paintDistrictExtras = (L: Level) => (g: CanvasRenderingContext2D, toPx: ToPx, s: number) => {
   paintAO(g, toPx, s, L)
-  for (const p of districtOf(L)?.paints ?? []) p(g, toPx, s)
+  for (const p of districtOf(L)?.paints ?? expansionOf(L)?.paints ?? []) p(g, toPx, s)
 }

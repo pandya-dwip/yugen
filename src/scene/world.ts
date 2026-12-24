@@ -22,7 +22,7 @@ export interface Veg {
 }
 
 export interface Level {
-  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring'
+  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain'
   cx: number
   cz: number
   topY: number
@@ -328,6 +328,76 @@ export const LEVELS = [upper, lower, village, mansion, dojo, hamlet, spring, san
 /** Bridges between islands: deck end points (each ~1.3 m inside its rim) and the two levels. */
 export interface Link { a: V2; b: V2; La: Level; Lb: Level }
 const link = (La: Level, a: V2, Lb: Level, b?: V2): Link => ({ La, a, Lb, b: b ?? inward(Lb, a, 1.3) })
+
+// ======================= World Expansion: Great Tree Village & Mountain River Village =======================
+/** Island 1: The Great Tree Village — broad mossy forest island crowned by 5 colossal ancient trees. */
+export const gtl = frame([55, 16])
+const gtRadius = (a: number) =>
+  19.2 + 1.1 * Math.sin(2 * a + 0.4) + 0.75 * Math.sin(3 * a + 1.8) + 0.35 * Math.sin(5 * a + 0.9) + 0.14 * Math.sin(9 * a + 1.2)
+const gtOut = (() => {
+  const a = 0.85
+  return [gtl(0, 0)[0] + Math.cos(a) * gtRadius(a), gtl(0, 0)[1] + Math.sin(a) * gtRadius(a)] as V2
+})()
+export const greatTree = level({
+  name: 'greatTree', cx: gtl(0, 0)[0], cz: gtl(0, 0)[1], topY: -1.2, depth: 16, seed: 109, span: 22.5,
+  radius: gtRadius,
+  pond: { x: gtl(1.4, 5.2)[0], z: gtl(1.4, 5.2)[1], r: 2.6 },
+  stream: [gtl(3.1, 6.8), gtl(6.2, 9.8), gtl(9.6, 12.6), gtOut],
+  streamWidth: 0.6,
+  streamDepth: 0.55,
+  bowl: { x: gtl(1.2, 5.0)[0], z: gtl(1.2, 5.0)[1], r: 7.5, d: 0.32 },
+  veg: veg(11000, 320, 1600, 220, { hue: 0.025, vines: 220, tint: [0.9, 1.04, 0.9], bamboo: [0.95, 0.55], palette: ['#fffaf0', '#b8e89e', '#ffe694', '#f6b8cc', '#a9d9ff'] }),
+})
+
+/** Island 2: The Great Mountain River Village — largest island, towering mountain amphitheater & central river. */
+export const mnl = frame([-48, -48])
+const mtnRadius = (a: number) =>
+  superR(a, 29, 25.5, 2.8) * (1 + 0.04 * Math.sin(3 * a + 1.1) + 0.03 * Math.sin(5 * a + 2.2) + 0.015 * Math.sin(7 * a + 0.6))
+const mtnOut = (() => {
+  const a = Math.atan2(20.5, 9.8)
+  return [mnl(0, 0)[0] + Math.cos(a) * mtnRadius(a), mnl(0, 0)[1] + Math.sin(a) * mtnRadius(a)] as V2
+})()
+export const mountain = level({
+  name: 'mountain', cx: mnl(0, 0)[0], cz: mnl(0, 0)[1], topY: -0.2, depth: 22, seed: 131, span: 31.5,
+  radius: mtnRadius,
+  pond: { x: mnl(-5.0, -8.5)[0], z: mnl(-5.0, -8.5)[1], r: 3.1 }, // deep waterfall plunge pool
+  stream: [mnl(-5.0, -8.5), mnl(-2.6, -3.5), mnl(0.1, 1.8), mnl(2.5, 7.2), mnl(5.4, 13.0), mnl(8.2, 18.8), mtnOut],
+  streamWidth: 2.05,
+  streamDepth: 1.15,
+  veg: veg(14000, 420, 2200, 260, { hue: 0.008, vines: 260, tint: [0.97, 1.03, 0.96], bamboo: [0.85, 0.5], palette: ['#f8c0d2', '#fff8f2', '#e99ab4', '#ffd876', '#b8d69a'] }),
+})
+
+/** Mountain waterfall system: huge main cascade + 2 flanking cliffside cascades + rim outflow. */
+export const MOUNTAIN_FALLS = (() => {
+  const baseY = mountain.topY - 0.12
+  const mk = (sx: number, sz: number, sy: number, ex: number, ez: number, w0: number, w1: number, speed = 2.0) => {
+    const dx = ex - sx, dz = ez - sz, len = Math.hypot(dx, dz)
+    const dir: V2 = [dx / len, dz / len]
+    const time = Math.sqrt(Math.max(0.05, (2 * (sy - baseY)) / 9.8))
+    return { start: [sx, sy, sz] as [number, number, number], dir, speed, time, w0, w1, land: [sx + dir[0] * speed * time, sz + dir[1] * speed * time] as V2 }
+  }
+  const mainStart = mnl(-8.4, -12.6)
+  const mainEnd = mnl(-4.8, -8.2)
+  const westStart = mnl(-15.0, -2.6)
+  const westEnd = mnl(-9.6, -1.5)
+  const eastStart = mnl(3.2, -12.4)
+  const eastEnd = mnl(1.2, -8.2)
+  return {
+    main: mk(mainStart[0], mainStart[1], mountain.topY + 11.95, mainEnd[0], mainEnd[1], 2.5, 3.4, 2.25),
+    west: mk(westStart[0], westStart[1], mountain.topY + 7.5, westEnd[0], westEnd[1], 0.85, 1.4, 1.7),
+    east: mk(eastStart[0], eastStart[1], mountain.topY + 6.5, eastEnd[0], eastEnd[1], 0.8, 1.25, 1.6),
+    headPond: { x: mnl(-9.2, -13.8)[0], y: mountain.topY + 11.92, z: mnl(-9.2, -13.8)[1], r: 3.0 },
+  }
+})()
+
+/** World free-camera bounds shared by App.tsx and Explorer.tsx. */
+export const WORLD_BOUNDS = {
+  min: [-92, -65, -92] as [number, number, number],
+  max: [90, 95, 68] as [number, number, number],
+}
+
+LEVELS.push(greatTree, mountain)
+
 export const LINKS = {
   /** rope suspension bridge: the sanctuary's west lawn to the mansion approach */
   mansion: link(upper, [-9.5, 1.5], mansion, ml(15.6, 0)),
@@ -341,6 +411,12 @@ export const LINKS = {
   rope: link(sanctuary, sl(8.0, -0.6), hamlet),
   /** stepped stone bridge: the lower garden down… up to the hamlet */
   steps: link(lower, [6.6, 14.8], hamlet),
+  /** long rope suspension bridge: straight off the village's open east road to The Great Tree Village */
+  greatTree: link(village, rimPoint(village, -0.30, 1.2), greatTree),
+  /** long rope suspension bridge: the mansion's north-west rim to The Great Mountain River Village */
+  mountain: link(mansion, rimPoint(mansion, -1.84, 1.3), mountain),
+  /** long arched sky bridge: the dojo's west rim to The Great Mountain River Village */
+  mountainDojo: link(dojo, rimPoint(dojo, -2.74, 1.3), mountain),
 }
 const L_ = LINKS
 const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
@@ -385,6 +461,41 @@ const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
     { pts: [sl(0, -1.9), sl(2.6, -1.6), sl(5.4, -0.9), L_.rope.a], w: 0.5 },
     { pts: [sl(0, -1.9), sl(-3.0, -2.1), sl(-6.4, -1.5), sl(-9.6, -0.6)], w: 0.5 },
     { pts: [sl(5.4, -0.9), sl(5.6, 1.9), sl(5.0, 4.1)], w: 0.4 },
+  )
+  // connections from existing islands to the two expansion islands
+  village.paths.push({ pts: [vl(12.8, 1.8), vl(14.3, 2.1), L_.greatTree.a], w: 0.65, earth: true })
+  mansion.paths.push({ pts: [ml(-4, -13.8), ml(-5.0, -14.2), L_.mountain.a], w: 0.5, earth: true })
+  dojo.paths.push({ pts: [dl(-4.8, 2.6), dl(-7.8, 0.2), L_.mountainDojo.a], w: 0.5, earth: true })
+
+  // The Great Tree Village: organic mossy paths weaving between all 5 ancient trees and the pond
+  greatTree.paths.push(
+    { pts: [L_.greatTree.b, gtl(-8.6, -12.8), gtl(-7.6, -7.2), gtl(-6.0, -2.6), gtl(-2.8, 0.4), gtl(0.2, 2.2)], w: 0.65 },
+    { pts: [gtl(-2.8, 0.4), gtl(-5.2, 4.6), gtl(-2.4, 8.2), gtl(2.4, 8.6)], w: 0.55 },
+    { pts: [gtl(-2.8, 0.4), gtl(3.4, -1.0), gtl(6.6, -3.4), gtl(10.2, -3.0)], w: 0.55 },
+    { pts: [gtl(3.4, -1.0), gtl(6.2, 2.4), gtl(9.8, 4.0)], w: 0.55 },
+    { pts: [gtl(-6.0, -2.6), gtl(-9.4, 2.2), gtl(-8.6, 6.2)], w: 0.48 },
+    { pts: [gtl(3.4, -1.0), gtl(2.6, -6.4), gtl(4.6, -10.0)], w: 0.48 },
+  )
+
+  // The Great Mountain River Village: organically curved walking promenades along BOTH banks & bridges
+  mountain.paths.push(
+    // West bank riverside promenade (curves gently along the west bank from south bridge to plunge pool lookout)
+    { pts: [L_.mountain.b, mnl(-5.6, 17.6), mnl(-5.2, 13.4), mnl(-5.8, 9.8), mnl(-5.8, 6.2), mnl(-6.6, 2.2), mnl(-7.4, -1.8), mnl(-7.2, -4.6), mnl(-4.2, -6.2)], w: 0.72 },
+    // East bank riverside promenade (connects eastern cottages, ryokan courtyard, pavilion, and pagoda stairs)
+    { pts: [L_.mountainDojo.b, mnl(16.6, 6.4), mnl(11.6, 11.4), mnl(10.4, 7.6), mnl(9.2, 3.8), mnl(8.6, 0.6), mnl(7.8, -2.6), mnl(5.4, -5.6), mnl(1.8, -6.4)], w: 0.72 },
+    // West bank back garden lane linking west cottages & kura
+    { pts: [mnl(-6.6, 2.2), mnl(-10.2, 4.2), mnl(-11.0, 7.6), mnl(-8.4, 11.0), mnl(-5.2, 13.4)], w: 0.48, earth: true },
+    // East bank lane climbing gently to the pagoda stairway foot
+    { pts: [mnl(8.6, 0.6), mnl(11.8, -1.8), mnl(13.4, -4.8)], w: 0.56 },
+    // Curved bridge connectors aligned cleanly to all 4 spaced river bridges
+    { pts: [mnl(-7.2, -4.6), mnl(-5.2, -4.6)], w: 0.62 },
+    { pts: [mnl(0.4, -3.4), mnl(5.4, -5.6)], w: 0.62 },
+    { pts: [mnl(-6.6, 2.2), mnl(-3.2, 1.4)], w: 0.68 },
+    { pts: [mnl(2.6, 2.0), mnl(8.6, 0.6)], w: 0.68 },
+    { pts: [mnl(-5.8, 6.2), mnl(-0.2, 7.2)], w: 0.62 },
+    { pts: [mnl(5.4, 8.2), mnl(10.4, 7.6)], w: 0.62 },
+    { pts: [mnl(-5.2, 13.4), mnl(2.2, 12.8)], w: 0.6 },
+    { pts: [mnl(8.4, 13.8), mnl(11.6, 11.4)], w: 0.6 },
   )
 }
 
@@ -436,6 +547,36 @@ export function radialT(L: Level, x: number, z: number) {
 export function heightAt(L: Level, x: number, z: number) {
   const t = radialT(L, x, z)
   let h = L.topY + 0.12 + 0.22 * (1 - Math.min(1, t * t)) + 0.13 * fbm2(x * 0.17 + L.seed, z * 0.17, 3)
+  if (L.name === 'mountain') {
+    const lx = x - L.cx, lz = z - L.cz
+    // Sculpted 3-level Japanese mountain amphitheater:
+    //   Upper peaks/sanctuary (nw/n), terraced green village valley (center), recessed waterfall basin
+    const back = (-lx * 0.36 - lz * 0.93) / 26
+    const ridgeN = fbm2(lx * 0.11 + 7.2, lz * 0.11 + 3.1, 4) * 0.5 + 0.5
+    const ridgeFine = fbm2(lx * 0.28 + 19, lz * 0.28 + 5, 3) * 0.5 + 0.5
+    // Organic sculpted twin ridges rather than a uniform ramp
+    const peakW = Math.pow(smoothstep(14.5, 2.0, Math.hypot(lx + 16.5, lz + 13.5)), 1.25) * (14.8 + ridgeN * 3.8 + ridgeFine * 1.4)
+    const peakE = Math.pow(smoothstep(13.5, 1.5, Math.hypot(lx - 8.5, lz + 17.5)), 1.3) * (13.2 + ridgeN * 3.4 + ridgeFine * 1.3)
+    const wall = Math.pow(smoothstep(0.12, 0.78, back), 1.55) * (9.5 + ridgeN * 5.2 + ridgeFine * 1.5)
+    // Secondary west mountain ridge feeding the side cascade
+    const westPeak = Math.pow(smoothstep(12.0, 2.5, Math.hypot(lx + 18.8, lz + 2.8)), 1.35) * (8.6 + ridgeN * 2.2)
+    // High sanctuary headwater plateau behind the main waterfall lip (flat enough for a pond & shrine!)
+    const plat = smoothstep(5.8, 2.4, Math.hypot(lx + 9.2, lz + 13.8))
+    // Keep the central village valley lush, broad & comfortable along both riverbanks
+    const valley = smoothstep(16.0, 6.2, Math.hypot(lx - 1.8, lz - 5.2)) * smoothstep(-8.8, -3.2, lz)
+    // Elevated pagoda hill plateau at (+15.4, -9.2) rising cleanly to +5.1 m
+    const pagR = Math.hypot(lx - 15.4, lz + 9.2)
+    const pagHill = smoothstep(8.8, 4.0, pagR) * 5.05
+    let mtn = Math.max(wall, peakW, peakE, westPeak) * (1 - valley * 0.94)
+    mtn = mtn * (1 - plat) + 11.95 * plat
+    // Carve natural recessed amphitheater drop straight into the waterfall plunge basin
+    const poolCut = smoothstep(6.8, 3.2, Math.hypot(lx + 4.8, lz + 8.2))
+    mtn *= 1 - poolCut * 0.98
+    h += Math.max(mtn, pagHill)
+    // Level pagoda summit so the 3-tier foundation sits cleanly
+    const pagFlat = smoothstep(4.5, 3.1, pagR)
+    if (pagFlat > 0) h = h * (1 - pagFlat) + (L.topY + 5.15) * pagFlat
+  }
   const pond = 0.8 * smoothstep(1.0, 0.3, pondDist(L, x, z))
   const sd = distToPolyline(x, z, L.stream)
   const stream = (L.streamDepth ?? 0.42) * smoothstep(L.streamWidth, L.streamWidth * 0.3, sd)

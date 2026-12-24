@@ -15,7 +15,7 @@ const TAU = Math.PI * 2
 
 // ---------- shared pieces ----------
 /** push a frame on the highest ground under a footprint (hw × hd around x, z, rotated ry) */
-function site(k: Kit, x: number, z: number, ry: number, hw: number, hd: number, lift = 0.05) {
+export function site(k: Kit, x: number, z: number, ry: number, hw: number, hd: number, lift = 0.05) {
   k.push(x, 0, z, ry)
   let h = -Infinity
   for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) h = Math.max(h, k.gy((i / 2) * hw, (j / 2) * hd))
@@ -24,7 +24,7 @@ function site(k: Kit, x: number, z: number, ry: number, hw: number, hd: number, 
   return h + lift
 }
 /** one shoji panel: paper, kick board, frame and kumiko, on a wall facing local +z */
-function shoji(k: Kit, x: number, y: number, w: number, h: number, z: number) {
+export function shoji(k: Kit, x: number, y: number, w: number, h: number, z: number) {
   const M = mats()
   k.box(M.shoji, x, y + 0.28, z, w, h - 0.28, 0.03)
   k.box(M.woodWarm, x, y, z, w, 0.28, 0.04)
@@ -34,7 +34,7 @@ function shoji(k: Kit, x: number, y: number, w: number, h: number, z: number) {
   for (let i = 1; i < 4; i++) k.box(M.woodDark, x, y + 0.28 + ((h - 0.3) * i) / 4, z + 0.025, w, 0.022, 0.025)
 }
 /** a stone step whose top sits halfway between the ground and `top`'s floor */
-function stepStone(k: Kit, x: number, z: number, floor: number, w = 0.9, d = 0.5) {
+export function stepStone(k: Kit, x: number, z: number, floor: number, w = 0.9, d = 0.5) {
   const M = mats(), g = k.gy(x, z), top = (g + floor) / 2 + 0.02
   k.box(M.stone, x, g - 0.2, z, w, top - g + 0.2, d)
   k.flat('stone', x, z, w / 2, d / 2, top)
@@ -46,7 +46,7 @@ interface Hall { len: number; dep: number; eng: number; fl: number; wallH: numbe
  * A timber hall (local: x along the front, front at +z, y from its base): stone plinth, rooms behind sliding
  * shoji, a raised engawa veranda you can walk on, posts and beams. The roof is added by the caller.
  */
-function hall(k: Kit, o: Hall) {
+export function hall(k: Kit, o: Hall) {
   const M = mats(), { len, dep, eng, fl, wallH } = o
   const zb = -dep / 2, zw = dep / 2 - eng, zf = dep / 2, zc = (zb + zw) / 2, dr = zw - zb
   const bays = Math.max(2, Math.round(len / 1.8)), bw = len / bays
@@ -91,12 +91,12 @@ function hall(k: Kit, o: Hall) {
   return { zb, zw, zf, bays, bw }
 }
 /** hip roof + its camera-blocking proxy */
-function roofOver(k: Kit, hw: number, hd: number, h: number, y: number, z = 0, tiles: Mat = mats().roof, ridge = true, lift = 0.28) {
+export function roofOver(k: Kit, hw: number, hd: number, h: number, y: number, z = 0, tiles: Mat = mats().roof, ridge = true, lift = 0.28) {
   hipRoof(k, { hw, hd, h, curve: 1.45, lift, tile: 0.8 }, 0, y, z, tiles, ridge)
   k.solidBox(0, z, hw, hd, y - 0.25, y + h + 0.4, 0, true, false)
 }
 /** gilded ridge-end ornaments (shachihoko, simplified) */
-function shachi(k: Kit, x: number, y: number, z: number, s = 1) {
+export function shachi(k: Kit, x: number, y: number, z: number, s = 1) {
   const M = mats()
   for (const sx of [-1, 1]) {
     k.box(M.gold, x * sx, y, z, 0.16 * s, 0.42 * s, 0.22 * s, 0, 0, sx * 0.25)
@@ -104,7 +104,7 @@ function shachi(k: Kit, x: number, y: number, z: number, s = 1) {
   }
 }
 /** open hip-roofed pavilion (azumaya) with benches on two sides */
-function azumaya(k: Kit, x: number, z: number, ry: number, s: number, kind: string, tiles: Mat = mats().roof) {
+export function azumaya(k: Kit, x: number, z: number, ry: number, s: number, kind: string, tiles: Mat = mats().roof) {
   const M = mats()
   site(k, x, z, ry, s / 2, s / 2, 0.02)
   k.box(M.stone, 0, -0.6, 0, s + 0.3, 0.72, s + 0.3)
@@ -274,7 +274,7 @@ function platform(k: Kit, x: number, z: number, w: number, d: number, h: number,
   k.pop()
 }
 /** a paved stone floor painted into the ground, with a joint grid */
-function paved(k: Kit, x: number, z: number, hw: number, hd: number, rot = 0) {
+export function paved(k: Kit, x: number, z: number, hw: number, hd: number, rot = 0) {
   const [wx, wz] = k.w(x, z), a = -(k.ry + rot)
   k.paints.push((g, toPx, s) => {
     const [px, py] = toPx(wx, wz)
@@ -304,7 +304,7 @@ function paved(k: Kit, x: number, z: number, hw: number, hd: number, rot = 0) {
   k.clearBox(x, z, hw, hd, rot)
 }
 /** paper lantern hanging from a short arm, glowing at night */
-function hangLantern(k: Kit, x: number, y: number, z: number) {
+export function hangLantern(k: Kit, x: number, y: number, z: number) {
   const M = mats()
   k.box(M.woodDark, x, y + 0.36, z, 0.03, 0.12, 0.03)
   k.cyl(M.paper, x, y, z, 0.13, 0.36, false)
@@ -545,9 +545,9 @@ function trainingGrounds() {
 
 // ---------- 3. the hamlet (local: hamlet frame) ----------
 type RoofKind = 'thatch' | 'hip' | 'board' | 'kura' | 'shed'
-interface Cottage { W: number; D: number; H: number; p: number; wall: Mat; roof: RoofKind; door: 'doma' | 'koshi' | 'kura' | 'open'; band?: Mat; cloth?: Mat }
+export interface Cottage { W: number; D: number; H: number; p: number; wall: Mat; roof: RoofKind; door: 'doma' | 'koshi' | 'kura' | 'open'; band?: Mat; cloth?: Mat }
 /** a small house (local: x along the front, front at +z, y from its base) */
-function cottage(k: Kit, o: Cottage) {
+export function cottage(k: Kit, o: Cottage) {
   const M = mats(), { W, D, H, p } = o, top = p + H
   k.box(M.stone, 0, -0.6, 0, W + 0.25, 0.6 + p, D + 0.25)
   k.box(o.wall, 0, p, 0, W, H, D)
@@ -770,6 +770,10 @@ export const SPANS: Span[] = [
   mkSpan('arch', LINKS.arch, 0.75, 1.1),
   mkSpan('rope', LINKS.rope, 0.65, -0.6),
   mkSpan('steps', LINKS.steps, 0.7, 0.05),
+  // Expansion island bridges
+  mkSpan('rope', LINKS.greatTree, 0.75, -0.7),
+  mkSpan('rope', LINKS.mountain, 0.82, -0.85),
+  mkSpan('arch', LINKS.mountainDojo, 0.82, 1.35),
 ]
 function span(k: Kit, s: Span) {
   const M = mats(), dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], len = Math.hypot(dx, dz), hw = s.hw
@@ -908,18 +912,18 @@ export const DTREES = [
   // mansion: blossom and maples in the court, clipped pines around the house
   tree(MP, 'blossom', -3.6, 5.0, 1.0), tree(MP, 'blossom', 6.3, -2.6, 0.85), tree(MP, 'maple', -2.0, -6.5, 0.85),
   tree(MP, 'mapleSmall', 2.0, 5.7, 0.8), tree(MP, 'maple2', -4.6, -4.2, 0.8),
-  tree(MP, 'pine', 12.0, -6.0, 1.0), tree(MP, 'pine2', 12.6, 6.4, 0.95), tree(MP, 'pine', -13.6, -5.4, 1.05), tree(MP, 'pine2', -13.4, 6.2, 1.0),
-  tree(MP, 'blossom', 13.6, -2.4, 0.95), tree(MP, 'maple2', 4.0, -13.6, 0.95), tree(MP, 'maple', -4.0, 13.8, 0.9), tree(MP, 'green', 14.2, 3.0, 0.8),
+  tree(MP, 'pine2', 12.6, 6.4, 0.95), tree(MP, 'pine', -13.6, -5.4, 1.05), tree(MP, 'pine2', -13.4, 6.2, 1.0),
+  tree(MP, 'blossom', 13.6, -2.4, 0.95), tree(MP, 'maple', -4.0, 13.8, 0.9), tree(MP, 'green', 14.2, 3.0, 0.8),
   // training grounds: a few sakura and wind-shaped pines
   tree(DP, 'blossom', 7.6, 4.6, 0.9), tree(DP, 'blossom', -7.4, -6.4, 0.85), tree(DP, 'blossom', -1.6, 8.6, 0.8),
   tree(DP, 'pine', 9.0, -1.4, 0.9), tree(DP, 'pine2', -8.2, -5.2, 0.9),
   // hamlet: fruit-tree greens, maples, a pine on the point
-  tree(HP, 'green', 8.4, 0.8, 0.85), tree(HP, 'maple', -2.9, 2.3, 0.8), tree(HP, 'mapleSmall', 4.6, 6.3, 0.75),
-  tree(HP, 'blossom', -3.7, 5.6, 0.75), tree(HP, 'green', 0.2, -5.2, 0.7), tree(HP, 'maple2', -7.1, -0.2, 0.75),
+  tree(HP, 'green', 8.4, 0.8, 0.85), tree(HP, 'mapleSmall', 4.6, 6.3, 0.75),
+  tree(HP, 'blossom', -3.7, 5.6, 0.75),
   // sanctuary: the grand sakura, pine forest, maples
   tree(SP, 'blossom', -4.6, -4.3, 1.9, 0.6), tree(SP, 'pine', -7.6, -3.3, 1.0), tree(SP, 'pine2', -0.4, -7.0, 0.95),
   tree(SP, 'pine', 7.2, 2.9, 0.9), tree(SP, 'pine2', 1.6, 7.4, 0.85), tree(SP, 'maple', 5.8, -3.6, 0.85), tree(SP, 'maple2', -1.5, 6.6, 0.9),
-  tree(SP, 'pine', -9.0, 2.6, 0.85), tree(SP, 'blossom', 6.6, -0.8, 0.75),
+  tree(SP, 'pine', -9.0, 2.6, 0.85),
   // spring crag: two old pines
   tree(RP, 'pine2', -1.7, 1.7, 0.75), tree(RP, 'pine', 2.1, 0.6, 0.6),
 ]
@@ -928,14 +932,14 @@ export const DSHRUBS = [
   shrub(MP, -2.6, 1.0, 0.38), shrub(MP, 3.3, -2.0, 0.34), shrub(MP, -0.7, -3.7, 0.3), shrub(MP, 6.9, -0.9, 0.4), shrub(MP, -4.9, 3.0, 0.38),
   shrub(MP, 2.9, 1.9, 0.3), shrub(MP, -12.6, -2.6, 0.5), shrub(MP, 11.6, 3.2, 0.45), shrub(MP, 11.5, -3.0, 0.45),
   shrub(DP, -6.6, 1.4, 0.42), shrub(DP, 7.8, -3.0, 0.38), shrub(DP, 3.4, 8.6, 0.4),
-  shrub(HP, -3.0, 1.2, 0.4), shrub(HP, 1.0, 3.6, 0.34), shrub(HP, 5.6, 0.0, 0.36), shrub(HP, -5.8, -1.2, 0.4),
-  shrub(SP, -1.9, 1.1, 0.36), shrub(SP, 2.4, 1.8, 0.4), shrub(SP, -6.2, 0.8, 0.45), shrub(SP, 5.6, 2.2, 0.38), shrub(SP, -1.0, -5.0, 0.4),
+  shrub(HP, -3.0, 1.2, 0.4), shrub(HP, 1.0, 3.6, 0.34), shrub(HP, -5.8, -1.2, 0.4),
+  shrub(SP, -1.9, 1.1, 0.36), shrub(SP, 2.4, 1.8, 0.4), shrub(SP, -6.2, 0.8, 0.45), shrub(SP, -1.0, -5.0, 0.4),
 ]
 const grove = ([L, f]: Pl, x: number, z: number, r: number, n: number): [Level, number, number, number, number] => [L, ...f(x, z), r, n]
 export const DGROVES = [
   grove(MP, -14.2, -1.0, 1.5, 20), grove(MP, -9.0, -14.0, 1.0, 10),
   grove(DP, -3.8, -8.2, 1.3, 15), grove(DP, 2.6, -8.6, 1.2, 13), grove(DP, 8.0, -4.4, 1.0, 10), grove(DP, -9.0, 1.0, 1.0, 10),
-  grove(HP, -7.6, -1.8, 1.0, 11), grove(HP, 7.8, -1.4, 0.9, 9),
+  grove(HP, -8.2, -3.6, 0.9, 9), grove(HP, 8.2, -3.8, 0.85, 8),
   grove(SP, -7.0, -5.5, 1.5, 18), grove(SP, 7.0, -5.1, 1.1, 12), grove(SP, -4.4, 6.8, 1.0, 10),
 ]
 const rock = ([L, f]: Pl, x: number, z: number, s: number, sy = 0.7) => ({ L, x: f(x, z)[0], z: f(x, z)[1], s, sy })

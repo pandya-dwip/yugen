@@ -13,7 +13,7 @@ import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
 import { Village } from './VillageScene'
 
-export const HOME = { pos: [38, 40, 66] as const, target: [-6, -4, 4] as const }
+export const HOME = { pos: [52, 54, 96] as const, target: [-4, -2, -6] as const }
 
 export function Scene({ controls }: { controls: RefObject<CameraControls | null> }) {
   return (
@@ -25,15 +25,15 @@ export function Scene({ controls }: { controls: RefObject<CameraControls | null>
       <CameraControls
         ref={controls}
         makeDefault
-        minDistance={7}
-        maxDistance={120}
-        minPolarAngle={0.12}
-        maxPolarAngle={Math.PI * 0.62}
-        smoothTime={0.35}
-        draggingSmoothTime={0.12}
-        dollySpeed={0.6}
-        azimuthRotateSpeed={0.6}
-        polarRotateSpeed={0.6}
+        minDistance={2.2}
+        maxDistance={200}
+        minPolarAngle={0.08}
+        maxPolarAngle={Math.PI * 0.85}
+        smoothTime={0.28}
+        draggingSmoothTime={0.1}
+        dollySpeed={0.85}
+        azimuthRotateSpeed={0.35}
+        polarRotateSpeed={0.35}
         mouseButtons={{ left: 1, middle: 16, right: 2, wheel: 16 }}
         onStart={() => document.body.classList.add('dragging')}
         onEnd={() => document.body.classList.remove('dragging')}

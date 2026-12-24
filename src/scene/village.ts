@@ -785,7 +785,7 @@ function plotBase(p: Plot, hw: number, hd: number) {
 /** Trees, shrubs and bamboo of the village (rendered by the shared vegetation, collided like the rest). */
 const P = PLOTS
 export const VTREES: { kind: TreeKind; x: number; z: number; rot?: number; s?: number }[] = [
-  ...([['blossom', -9.6, 2.9, 1.1], ['pine2', -12.0, 3.2, 0.9], ['maple', 4.9, -2.3, 1], ['pine', 13.8, 0.6, 1.15], ['maple2', 15.0, -4.2, 1], ['blossom', -1.9, -4.2, 0.9], ['blossom', 2.6, 1.75, 0.85]] as const).map(
+  ...([['blossom', -9.6, 2.9, 1.1], ['pine2', -12.0, 3.2, 0.9], ['maple', 4.9, -2.3, 1], ['pine', 13.4, -4.6, 1.15], ['maple2', 15.0, -4.2, 1], ['blossom', -1.9, -4.2, 0.9], ['blossom', 2.6, 1.75, 0.85]] as const).map(
     ([kind, u, v, s], i) => ({ kind, x: vl(u, v)[0], z: vl(u, v)[1], s, rot: i * 1.3 }),
   ),
   ...([[P.minka, 'maple2', 3.3, 3.5, 1.05], [P.ikodate, 'maple', -2.6, 3.0, 0.9], [P.terrace, 'mapleSmall', -2.35, 2.35, 0.8], [P.nagaya, 'blossom', -4.3, 1.8, 0.95], [P.manshon, 'green', 2.6, 2.85, 0.9], [P.apato, 'mapleSmall', 2.9, 2.6, 0.9]] as const).map(

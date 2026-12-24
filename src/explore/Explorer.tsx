@@ -5,7 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import type { CameraControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { animateSamurai, buildSamurai, RUN, updateSamuraiLook, WALK } from './samurai'
-import { LEVELS } from '../scene/world'
+import { LEVELS, WORLD_BOUNDS } from '../scene/world'
 import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
 import { cycleMode, explore, player, setLocked, type CamMode } from './store'
 
@@ -13,10 +13,12 @@ const GRAVITY = 19
 const JUMP_V = 6.4
 const STEP_UP = 0.5
 const STEP_DOWN = 0.62
-const SENS = 0.0024
+const SENS = 0.001
 const FOV: Record<CamMode, number> = { free: 42, third: 50, first: 66 }
 const PITCH: Record<'third' | 'first', [number, number]> = { third: [-0.45, 1.25], first: [-1.35, 1.35] }
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'])
+const FREE_SPEED = 14
+const FREE_BOOST = 32
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE', 'ControlLeft', 'ControlRight'])
 
 const euler = new THREE.Euler(0, 0, 0, 'YXZ')
 const lookQuat = (yaw: number, pitch: number, out: THREE.Quaternion) => out.setFromEuler(euler.set(-pitch, yaw + Math.PI, 0))
@@ -36,6 +38,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       prevYaw: SPAWN.yaw, speed: 0,
       // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
       camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(),
+      freeVel: new THREE.Vector3(), freePos: new THREE.Vector3(), freeTgt: new THREE.Vector3(), freeFwd: new THREE.Vector3(), freeRight: new THREE.Vector3(), freeWant: new THREE.Vector3(),
       tmpV: new THREE.Vector3(), tmpQ: new THREE.Quaternion(), p: { x: 0, z: 0 },
     }
   }, [])
@@ -47,10 +50,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return
       if (e.code === 'KeyV' && !e.repeat) return cycleMode()
-      if (explore.mode === 'free') return
       if (GAME_KEYS.has(e.code)) e.preventDefault()
-      if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
-      if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
+      if (explore.mode !== 'free') {
+        if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
+        if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
+      }
       st.keys.add(e.code)
     }
     const up = (e: KeyboardEvent) => st.keys.delete(e.code)
@@ -64,8 +68,8 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const move = (e: MouseEvent) => {
       if (explore.mode === 'free') return
       if (document.pointerLockElement === canvas || st.dragging) {
-        st.lookX += e.movementX
-        st.lookY += e.movementY
+        st.lookX += THREE.MathUtils.clamp(e.movementX, -120, 120)
+        st.lookY += THREE.MathUtils.clamp(e.movementY, -120, 120)
       }
     }
     const lock = () => setLocked(document.pointerLockElement === canvas)
@@ -111,6 +115,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     if (to === 'free') {
       if (document.pointerLockElement) document.exitPointerLock()
       st.keys.clear()
+      st.freeVel.set(0, 0, 0)
       cam.near = 0.3
       cam.updateProjectionMatrix()
       if (!cc) return
@@ -318,9 +323,42 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       }
       st.camPos.copy(cam.position)
       st.camQuat.copy(cam.quaternion)
-    } else if (Math.abs(cam.fov - FOV.free) > 0.01) {
-      cam.fov += (FOV.free - cam.fov) * k(4)
-      cam.updateProjectionMatrix()
+    } else {
+      if (Math.abs(cam.fov - FOV.free) > 0.01) {
+        cam.fov += (FOV.free - cam.fov) * k(4)
+        cam.updateProjectionMatrix()
+      }
+      // bird-flight free camera: WASD / Arrows fly in view dir, E/Space up, Q/Ctrl down, Shift boost
+      const cc = controls.current
+      if (cc) {
+        cc.getPosition(st.freePos)
+        cc.getTarget(st.freeTgt)
+        const dist = st.freePos.distanceTo(st.freeTgt)
+        const closeScale = THREE.MathUtils.clamp(dist / 14, 0.42, 1)
+        const fIn = +(K.has('KeyW') || K.has('ArrowUp')) - +(K.has('KeyS') || K.has('ArrowDown'))
+        const sIn = +(K.has('KeyD') || K.has('ArrowRight')) - +(K.has('KeyA') || K.has('ArrowLeft'))
+        const uIn = +(K.has('KeyE') || K.has('Space')) - +(K.has('KeyQ') || K.has('ControlLeft') || K.has('ControlRight'))
+        const want = st.freeWant.set(0, 0, 0)
+        if (fIn || sIn || uIn) {
+          st.freeFwd.set(0, 0, -1).applyQuaternion(cam.quaternion).normalize()
+          st.freeRight.set(1, 0, 0).applyQuaternion(cam.quaternion).setY(0)
+          if (st.freeRight.lengthSq() > 1e-6) st.freeRight.normalize()
+          want.addScaledVector(st.freeFwd, fIn).addScaledVector(st.freeRight, sIn)
+          want.y += uIn
+          if (want.lengthSq() > 1e-6) want.normalize().multiplyScalar((running ? FREE_BOOST : FREE_SPEED) * closeScale)
+        }
+        st.freeVel.lerp(want, k(want.lengthSq() > 0 ? 9 : 7))
+        if (st.freeVel.lengthSq() > 1e-4) {
+          const dx = THREE.MathUtils.clamp(st.freeTgt.x + st.freeVel.x * dt, WORLD_BOUNDS.min[0], WORLD_BOUNDS.max[0]) - st.freeTgt.x
+          const dy = THREE.MathUtils.clamp(st.freeTgt.y + st.freeVel.y * dt, WORLD_BOUNDS.min[1], WORLD_BOUNDS.max[1]) - st.freeTgt.y
+          const dz = THREE.MathUtils.clamp(st.freeTgt.z + st.freeVel.z * dt, WORLD_BOUNDS.min[2], WORLD_BOUNDS.max[2]) - st.freeTgt.z
+          cc.setLookAt(
+            st.freePos.x + dx, st.freePos.y + dy, st.freePos.z + dz,
+            st.freeTgt.x + dx, st.freeTgt.y + dy, st.freeTgt.z + dz,
+            false,
+          )
+        }
+      }
     }
     updateSamuraiLook(rig, hidden)
   }, 0.5)

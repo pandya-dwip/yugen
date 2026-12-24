@@ -1,7 +1,7 @@
 // Procedural canvas textures — no image assets are shipped.
 import * as THREE from 'three'
 import { fbm2, noise2, rng } from './noise'
-import { distToPolyline, pondDist, type Level } from '../scene/world'
+import { distToPolyline, heightAt, pondDist, type Level } from '../scene/world'
 
 function canvas(w: number, h = w) {
   const c = document.createElement('canvas')
@@ -183,6 +183,26 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         col = mix(col, grassB, Math.max(0, n - 0.55) * 2.2)
         col = mix(col, dry, Math.max(0, n2 - 0.75) * 1.2)
         if (L.veg.tint) col = col.map((v, i) => v * L.veg.tint![i])
+        // Mountain River Village: rich mossy green slopes & cool slate/granite cliff strata (no monotonous brown wall!)
+        if (L.name === 'mountain') {
+          const h0 = heightAt(L, x, z) - L.topY
+          const gx = (heightAt(L, x + 0.6, z) - heightAt(L, x - 0.6, z)) / 1.2
+          const gz = (heightAt(L, x, z + 0.6) - heightAt(L, x, z - 0.6)) / 1.2
+          const slope = Math.hypot(gx, gz)
+          // rich multi-tone moss/emerald turf across slopes and high plateaus
+          const mossTone = mix([54, 96, 44], [98, 138, 56], Math.min(1, n * 1.4))
+          if (h0 > 0.9) col = mix(col, mossTone, Math.min(0.75, (h0 - 0.9) * 0.25))
+          // crisp cool-slate & warm-granite layered cliffs ONLY on genuinely steep rock faces
+          const cliffNoise = fbm2(x * 0.24 + 5, z * 0.24 + 9, 3) * 0.5 + 0.5
+          const strata = Math.sin(h0 * 2.1 + cliffNoise * 3.8) * 0.5 + 0.5
+          const cliffCol = mix([78, 86, 94], [128, 130, 126], strata * 0.65 + n2 * 0.35)
+          const rockMask = Math.min(1, Math.max(0, (slope - 0.64) * 2.2) * (0.65 + cliffNoise * 0.55))
+          // moss ledges streak gently across rock strata so cliffs look alive and stylized
+          const mossStreak = Math.max(0, Math.sin(h0 * 1.4 + n * 4.0) - 0.35) * 0.45
+          col = mix(col, cliffCol, rockMask * (1 - mossStreak) * 0.88)
+          // subtle cool alpine highlight on highest peaks
+          if (h0 > 12.8 && slope < 0.72) col = mix(col, [112, 134, 92], Math.min(0.55, (h0 - 12.8) * 0.14))
+        }
         // pond & stream beds
         const pd = pondDist(L, x, z)
         const sd = distToPolyline(x, z, L.stream) / L.streamWidth

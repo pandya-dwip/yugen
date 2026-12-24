@@ -12,10 +12,14 @@ import { flowerGeometry } from './Vegetation'
 import { heightAt, village, type Level } from './world'
 import { inVillageBed, villageBuild, type WBox } from './village'
 import { districtsBuild } from './districts'
+import { expansionBuilds, getAncientTrees, getMountainRocks } from './expansion'
+import { mats } from './materials'
 
-/** the village and every district island: merged meshes, lantern glows, flower beds */
+/** the village, every district island, and expansion islands: merged meshes, giant trees, glows, flower beds */
 export function Village() {
-  const builds = [villageBuild(), ...districtsBuild()]
+  const builds = [villageBuild(), ...districtsBuild(), ...expansionBuilds()]
+  const ancient = useMemo(getAncientTrees, [])
+  const mtnRocks = useMemo(getMountainRocks, [])
   const glows = useMemo(() => {
     const all = builds.flatMap((b) => [...b.glows])
     return new Float32Array(all)
@@ -26,6 +30,11 @@ export function Village() {
       {builds.map((b, j) =>
         b.meshes.map(({ mat, geo }, i) => <mesh key={j * 100 + i} geometry={geo} material={mat} castShadow receiveShadow />),
       )}
+      {/* The 5 colossal ancient trees of The Great Tree Village (2 draw calls total!) */}
+      <mesh geometry={ancient.wood} material={mats().treeWood} castShadow receiveShadow />
+      <mesh geometry={ancient.canopy} material={ancient.canopyMat} castShadow receiveShadow />
+      {/* Sculpted angular cliff crags & waterfall boulders of Mountain River Village (1 draw call!) */}
+      <mesh geometry={mtnRocks} material={mats().vertexFlat} castShadow receiveShadow />
       <Glows data={glows} />
       <Beds />
     </group>
@@ -59,6 +68,7 @@ function Beds() {
     const beds: [WBox, Level][] = [
       ...villageBuild().beds.map((b): [WBox, Level] => [b, village]),
       ...districtsBuild().flatMap((d) => d.beds.map((b): [WBox, Level] => [b, d.L ?? village])),
+      ...expansionBuilds().flatMap((d) => d.beds.map((b): [WBox, Level] => [b, d.L])),
     ]
     beds.forEach(([b, L], bi) => {
       const pal = palettes[bi % palettes.length], n = Math.round(b.hw * b.hd * 4 * 55)

@@ -28,7 +28,7 @@ export function TimeController() {
   return null
 }
 
-const WORLD_MID = new THREE.Vector3(-5, -2, 2)
+const WORLD_MID = new THREE.Vector3(-4, 0, -8)
 
 /** Sun/moon key light with shadows, sky/ground hemisphere, fills — and every emissive in the scene. */
 export function LightingController() {
@@ -68,15 +68,15 @@ export function LightingController() {
         ref={key}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.04}
         shadow-radius={2.5}
-        shadow-camera-left={-50}
-        shadow-camera-right={50}
-        shadow-camera-top={50}
-        shadow-camera-bottom={-50}
+        shadow-camera-left={-82}
+        shadow-camera-right={82}
+        shadow-camera-top={82}
+        shadow-camera-bottom={-82}
         shadow-camera-near={5}
-        shadow-camera-far={140}
+        shadow-camera-far={200}
       />
     </>
   )

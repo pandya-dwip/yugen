@@ -3,6 +3,7 @@ import { rng } from '../lib/noise'
 import { distToPolyline, heightAt, isFree, LEVELS, lower, pondDist, upper, village, type Level } from './world'
 import { VGROVES, VSHRUBS, VTREES } from './village'
 import { DGROVES, DROCKS, DSHRUBS, DTREES } from './districts'
+import { EXP_GROVES, EXP_ROCKS, EXP_SHRUBS, EXP_TREES } from './expansion'
 
 export const SAKURA_XZ: [number, number] = [4.6, -2.2]
 
@@ -38,23 +39,25 @@ export const TREES: { kind: TreeKind; L: Level; x: number; z: number; rot?: numb
   { kind: 'mapleSmall', L: lower, x: -3.6, z: 13.0 },
   ...VTREES.map((t) => ({ ...t, L: village })),
   ...DTREES,
+  ...EXP_TREES,
 ]
 
 export const SHRUBS: [Level, number, number, number][] = [
-  [upper, -0.4, -1.2, 0.55], [upper, -6.6, -0.6, 0.6], [upper, 0.5, 1.6, 0.5], [upper, -0.2, 3.0, 0.42],
+  [upper, -6.6, -0.6, 0.6], [upper, 0.5, 1.6, 0.5], [upper, -0.2, 3.0, 0.42],
   [upper, 3.9, 6.1, 0.45], [upper, 5.0, 2.6, 0.5], [upper, -4.6, 1.2, 0.48], [upper, -7.6, -4.6, 0.55],
-  [upper, 3.0, -4.3, 0.5], [upper, 6.8, 3.6, 0.45], [upper, -2.2, 6.8, 0.5], [upper, 8.6, 5.4, 0.4],
+  [upper, 6.8, 3.6, 0.45], [upper, -2.2, 6.8, 0.5], [upper, 8.6, 5.4, 0.4],
   [lower, -2.8, 16.4, 0.45], [lower, 0.4, 16.6, 0.4], [lower, 1.2, 10.0, 0.45], [lower, 6.2, 11.2, 0.4],
   ...VSHRUBS.map(([x, z, s]): [Level, number, number, number] => [village, x, z, s]),
   ...DSHRUBS,
+  ...EXP_SHRUBS,
 ]
 
 export const GROVES: [Level, number, number, number, number][] = [
   [upper, -7.4, -6.2, 1.8, 22],
-  [upper, 7.4, -3.4, 1.0, 9],
   [lower, -4.0, 11.0, 0.8, 7],
   ...VGROVES.map(([x, z, r, n]): [Level, number, number, number, number] => [village, x, z, r, n]),
   ...DGROVES,
+  ...EXP_GROVES,
 ]
 
 export interface RockSpot { L: Level; x: number; z: number; s: number; sy?: number; dy?: number; ry?: number }
@@ -91,7 +94,7 @@ export function rockSpots() {
     if (pondDist(village, x, z) < 1.25 || !isFree(village, x, z, 0)) continue
     out.push({ L: village, x, z, s: 0.18 + r() * 0.3, sy: 0.55 + r() * 0.4 })
   }
-  out.push(...DROCKS)
+  out.push(...DROCKS, ...EXP_ROCKS)
   // accent boulders near the rim and random scatter
   for (const L of LEVELS) {
     let n = 0
