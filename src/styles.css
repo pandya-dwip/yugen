@@ -261,3 +261,25 @@ body.veil-on .veil { opacity: 1; transition-duration: 0.4s; }
 }
 
 .char-travel { display: block; padding: 8px 12px 2px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.55; border-top: 1px solid rgba(60, 40, 20, 0.12); margin-top: 4px; }
+
+/* ---- shops: proximity prompt and the stall panel ---- */
+.shop-prompt, .shop {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 6; color: var(--ink);
+  background: var(--paper); backdrop-filter: blur(10px); border: 1px solid rgba(80, 60, 40, 0.15); box-shadow: 0 6px 24px rgba(30, 20, 40, 0.12);
+}
+.shop-prompt { bottom: 96px; padding: 7px 16px; border-radius: 20px; font-size: 14px; letter-spacing: 0.04em; pointer-events: none; }
+.shop-prompt kbd { margin-right: 6px; }
+.shop { bottom: 84px; width: min(380px, calc(100vw - 32px)); padding: 14px 18px 12px; border-radius: 16px; animation: shop-in 0.18s ease-out; }
+@keyframes shop-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+.shop header { display: flex; gap: 12px; align-items: flex-start; }
+.shop-jp { writing-mode: vertical-rl; font-size: 20px; line-height: 1.1; color: #8e2a2e; letter-spacing: 0.1em; }
+.shop h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0.03em; }
+.shop header p { margin: 2px 0 0; font-size: 13px; opacity: 0.75; font-style: italic; }
+.shop .close { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: inherit; opacity: 0.6; }
+.shop .close:hover { opacity: 1; background: rgba(255, 252, 245, 0.8); }
+.shop ul { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; gap: 2px; }
+.shop li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 5px 2px; border-top: 1px solid rgba(80, 60, 40, 0.12); }
+.shop-name { font-size: 15px; font-weight: 600; }
+.shop-note { font-size: 12px; opacity: 0.65; }
+.shop-price { font-size: 13px; letter-spacing: 0.05em; color: #8e2a2e; }
+.shop footer { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; text-align: center; }

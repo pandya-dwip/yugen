@@ -20,6 +20,7 @@ import { andon, barrels, bucket, eachWall, footing, hedge, layPaths, leafBall, o
 import type { TreeKind } from './placements'
 import { frontierBuilds } from './frontier'
 import { arenaBuilds } from './arena'
+import { addFeatures } from './features'
 
 type Mat = THREE.Material
 
@@ -830,7 +831,7 @@ export const EXP_ROCKS = [
 ]
 
 // ---------- assembly ----------
-const out = (k: Kit, L: Level) => ({
+const out = (k: Kit, L: Level) => (addFeatures(k, L), {
   L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds,
 })
 let cached: ReturnType<typeof out>[] | undefined

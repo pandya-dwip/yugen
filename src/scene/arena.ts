@@ -12,6 +12,7 @@ import { gableRoof, hipRoof, layPaths, potted, railing, yukimi } from './carpent
 import { rockSkin, streetLamp, torii } from './frontier'
 import { rng } from '../lib/noise'
 import type { TreeKind } from './placements'
+import { addFeatures } from './features'
 
 type P = [number, number]
 type Mat = THREE.Material
@@ -869,7 +870,7 @@ export const AR_ROCKS = [
 ]
 
 // ---------- assembly ----------
-const out = (k: Kit, L: Level) => ({ L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds })
+const out = (k: Kit, L: Level) => (addFeatures(k, L), { L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds })
 let cached: ReturnType<typeof out>[] | undefined
 export const arenaBuilds = () => (cached ??= [out(battleBuild(), battle), out(summitBuild(), summit)])
 for (const L of [battle, summit]) groundBlocks.push({ L, fn: (x, z) => arenaBuilds().find((b) => b.L === L)!.clear.some((b) => inBox(b, x, z)) })

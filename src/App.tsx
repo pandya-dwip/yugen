@@ -6,6 +6,7 @@ import { HOME, Scene } from './scene/Scene'
 import { Overlay } from './ui/Overlay'
 import { TimePanel } from './ui/TimePanel'
 import { ExploreUI } from './ui/ExploreUI'
+import { ShopUI } from './ui/ShopUI'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { clock } from './env/time'
 import { WORLD_BOUNDS } from './scene/world'
@@ -66,6 +67,7 @@ export function App() {
       <Overlay controls={controls} />
       <TimePanel />
       <ExploreUI />
+      <ShopUI />
       <LoadingScreen ready={sceneReady} />
     </>
   )

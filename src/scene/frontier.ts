@@ -15,6 +15,7 @@ import { BOX, bench, bridge, fence, gate, inBox, kasuga, Kit, okiDoro, tsukubai,
 import { azumaya, cottage, hangLantern, shachi, site, stepStone, type Cottage } from './districts'
 import { andon, footing, gableRoof, hedge, hipRoof, kanban, layPaths, leafBall, machiya, potted, railing, strut, yukimi, type Machiya } from './carpentry'
 import type { TreeKind } from './placements'
+import { addFeatures } from './features'
 
 type P = [number, number]
 const TAU = Math.PI * 2
@@ -650,7 +651,7 @@ export const FR_ROCKS = [
 ]
 
 // ---------- assembly ----------
-const out = (k: Kit, L: Level) => ({
+const out = (k: Kit, L: Level) => (addFeatures(k, L), {
   L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds,
 })
 let cached: ReturnType<typeof out>[] | undefined
