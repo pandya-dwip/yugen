@@ -109,8 +109,9 @@ export function Grass() {
     }
     return {
       lawn, reeds, tuft: tuftGeometry(5, 0.12, 0.024, 11), reed: tuftGeometry(7, 0.13, 0.024, 12),
-      mat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.16),
-      reedMat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.08),
+      // ponytail: hard 95 m cut-off (fog has thickened by then); a dithered fade if the edge ever shows
+      mat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.16, undefined, undefined, 95),
+      reedMat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.08, undefined, undefined, 95),
     }
   }, [])
   return (
@@ -209,7 +210,7 @@ export function flowerGeometry(kind: FlowerKind) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
   return g
 }
-export const flowerMaterial = () => addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.1)
+export const flowerMaterial = () => addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.1, undefined, undefined, 80)
 
 export function Flowers() {
   const { groups, mat } = useMemo(() => {

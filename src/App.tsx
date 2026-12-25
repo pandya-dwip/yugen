@@ -50,7 +50,7 @@ export function App() {
     <>
       <Canvas
         shadows="percentage"
-        dpr={[1, 1.75]}
+        dpr={[1, 1.25]}
         camera={{ fov: 42, near: 0.3, far: 1200, position: [...HOME.pos] }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={(state) => {

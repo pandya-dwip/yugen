@@ -1,6 +1,6 @@
 // Shared materials — created once and reused across every component.
 import * as THREE from 'three'
-import { barkTexture, roofTexture, thatchTexture, woodTexture } from '../lib/textures'
+import { barkTexture, flagTexture, marbleTexture, plasterTexture, roofTexture, thatchTexture, woodTexture } from '../lib/textures'
 import { patchRock } from '../lib/rockShader'
 import { addWind } from '../lib/wind'
 import { leafMaterial } from '../lib/foliage'
@@ -16,6 +16,8 @@ function make() {
   const woodMat = (color: string) => new THREE.MeshLambertMaterial({ map: wood, bumpMap: wood, bumpScale: 1.6, color })
   const tile = roofTexture()
   const tileMat = (color: string) => new THREE.MeshLambertMaterial({ map: tile, bumpMap: tile, bumpScale: 2.2, color, side: THREE.DoubleSide })
+  /** a textured material whose uvs the kit lays out in world metres (one texture tile = `m` metres) */
+  const metric = (map: THREE.Texture, color: string, m: number) => { const t = new THREE.MeshLambertMaterial({ map, color }); t.userData.uvm = m; return t }
   return {
     woodDark: woodMat('#6b4a32'),
     woodWarm: woodMat('#b98a5c'),
@@ -64,6 +66,20 @@ function make() {
     soil: new THREE.MeshLambertMaterial({ color: '#5a4030' }),
     basinWater: new THREE.MeshStandardMaterial({ color: '#3f8a86', roughness: 0.1, metalness: 0.2 }),
     gold: new THREE.MeshStandardMaterial({ color: '#d6a842', roughness: 0.3, metalness: 0.85 }),
+    // ---- arenas: dressed and polished stone, coloured plaster, glazed tiles, glass ----
+    flag: metric(flagTexture(), '#ece6da', 4),
+    flagWarm: metric(flagTexture(), '#e8d6bd', 4),
+    marble: metric(marbleTexture(), '#ffffff', 2),
+    redWall: metric(plasterTexture(), '#a3322a', 4),
+    navy: metric(plasterTexture(), '#26324f', 4),
+    whiteWall: metric(plasterTexture(), '#f2ece0', 4),
+    roofGold: tileMat('#ffb847'),
+    /** engraved lines in pale stone */
+    inlay: new THREE.MeshLambertMaterial({ color: '#6f6a62' }),
+    roofTeal: (() => { const t = tileMat('#4f7a76'); t.userData.uvm = 1.2; return t })(),
+    trim: new THREE.MeshLambertMaterial({ color: '#c8682c' }),
+    glassGreen: new THREE.MeshLambertMaterial({ color: '#3f9a5a', emissive: '#58d27a', emissiveIntensity: 0.35 }),
+    glassBlue: new THREE.MeshLambertMaterial({ color: '#3f62b0', emissive: '#6f9cff', emissiveIntensity: 0.35 }),
     vertexFlat: patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'object', disp: 0.07, scale: 0.9, moss: 0.6 }),
   }
 }
@@ -73,7 +89,7 @@ export const mats = () => (cache ??= make())
 /** surfaces hidden under eaves, set in walls or flat on the ground are left out of the shadow map */
 export const casts = (m: THREE.Material) => {
   const M = mats()
-  return m !== M.paving && m !== M.washi && m !== M.rafter && m !== M.soil && m !== M.roofEdge && m !== M.roofEdgeBrown && m !== M.roofEdgeGreen
+  return m !== M.paving && m !== M.flag && m !== M.flagWarm && m !== M.marble && m !== M.inlay && m !== M.washi && m !== M.rafter && m !== M.soil && m !== M.roofEdge && m !== M.roofEdgeBrown && m !== M.roofEdgeGreen
 }
 
 /** Emissive materials driven by the lighting controller: [material, day intensity, night intensity]. */
@@ -84,6 +100,8 @@ export const emissives = (): [THREE.MeshLambertMaterial, number, number][] => {
     [M.paper, 0.04, 2.0],
     [M.glowPaper, 0.08, 2.2],
     [M.interior, 0, 1.6],
+    [M.glassGreen, 0.35, 1.6],
+    [M.glassBlue, 0.35, 1.6],
   ]
 }
 

@@ -32,6 +32,21 @@ function norm(g: THREE.BufferGeometry) {
   if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2))
   return n
 }
+/** box-project uvs from world position (non-indexed geometry, flat faces): one texture tile per `m` metres */
+function worldUV(g: THREE.BufferGeometry, m: number) {
+  const p = g.attributes.position, uv = g.attributes.uv, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2)
+    const n = b.clone().sub(a).cross(c.clone().sub(a)), ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z)
+    for (let j = 0; j < 3; j++) {
+      const x = p.getX(i + j), y = p.getY(i + j), z = p.getZ(i + j)
+      if (ay >= ax && ay >= az) uv.setXY(i + j, x / m, z / m)
+      else if (ax >= az) uv.setXY(i + j, z / m, y / m)
+      else uv.setXY(i + j, x / m, y / m)
+    }
+  }
+  uv.needsUpdate = true
+}
 export const inBox = (b: WBox, x: number, z: number) => {
   const dx = x - b.x, dz = z - b.z
   return Math.abs(dx * b.c + dz * b.s) < b.hw && Math.abs(-dx * b.s + dz * b.c) < b.hd
@@ -209,6 +224,7 @@ export class Kit {
   meshes() {
     return [...this.parts].map(([mat, list]) => {
       const g = mergeGeometries(list)!
+      if (mat.userData.uvm) worldUV(g, mat.userData.uvm)
       g.computeBoundingSphere()
       return { mat, geo: g }
     })

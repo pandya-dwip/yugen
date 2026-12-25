@@ -260,7 +260,7 @@ function taiko(k: Kit, x: number, z: number, ry: number) {
   k.pop()
 }
 /** tall nobori banner */
-function nobori(k: Kit, x: number, z: number, cloth: Mat, ry = 0) {
+export function nobori(k: Kit, x: number, z: number, cloth: Mat, ry = 0) {
   const M = mats(), y = k.gy(x, z)
   k.push(x, y, z, ry)
   k.cyl(M.woodDark, 0, -0.2, 0, 0.03, 3.5, true)
@@ -826,6 +826,7 @@ export const SPANS: Span[] = [
   mkSpan('arch', LINKS.mountainDojo, 0.82, 1.35),
   mkSpan('rope', LINKS.grandVillage, 0.8, -0.7),
   mkSpan('arch', LINKS.hollow, 0.85, 1.25),
+  mkSpan('stone', LINKS.battle, 1.3, 0.7),
 ]
 function span(k: Kit, s: Span) {
   const M = mats(), dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], len = Math.hypot(dx, dz), hw = s.hw

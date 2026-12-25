@@ -61,7 +61,7 @@ let rockMat: THREE.Material | undefined
 const ROCK_BEDS = ['#8f8378', '#a89a86', '#776d66', '#b0a088', '#857a70', '#96806a'].map((h) => new THREE.Color(h))
 const MOSS = new THREE.Color('#56702f'), GRASS = new THREE.Color('#6d8236'), DEEP = new THREE.Color('#5a6070')
 /** add a local-frame piece of mountain to the kit as coloured rock */
-function rockSkin(k: Kit, g: THREE.BufferGeometry, green = true) {
+export function rockSkin(k: Kit, g: THREE.BufferGeometry, green = true) {
   rockMat ??= patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'radial', center: [hollow.cx, hollow.cz], disp: 0.18, scale: 0.32, moss: 0.55 })
   const n = new THREE.BufferGeometry().setAttribute('position', (g.index ? g.toNonIndexed() : g).attributes.position.clone()).applyMatrix4(k.F)
   n.computeVertexNormals()
@@ -103,7 +103,7 @@ function arc(r: number, a0: number, a1: number, step: number, f: (ax: number, az
   }
 }
 /** a street lamp: stone foot, timber post, paper lamp under a little cap */
-function streetLamp(k: Kit, x: number, z: number) {
+export function streetLamp(k: Kit, x: number, z: number) {
   const M = mats(), y = k.gy(x, z)
   k.box(M.stone, x, y - 0.12, z, 0.34, 0.24, 0.34)
   k.box(M.woodDark, x, y, z, 0.11, 1.5, 0.11)
@@ -139,7 +139,7 @@ function townhouse(k: Kit, x: number, z: number, ry: number, o: Machiya) {
   return top
 }
 /** a vermilion torii across local x at (x, z) */
-function torii(k: Kit, x: number, z: number, w: number, h: number, ry = 0) {
+export function torii(k: Kit, x: number, z: number, w: number, h: number, ry = 0) {
   const M = mats()
   k.push(x, k.gy(x, z), z, ry)
   for (const s of [-1, 1]) {

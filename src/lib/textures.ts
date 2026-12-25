@@ -374,3 +374,57 @@ export const waterNormal = () =>
     const b = tileableField(S, 72, 16, 2)
     return normalFromHeight(a.map((v, i) => v * 0.7 + b[i] * 0.3), S, 6)
   })
+
+/** Dressed stone flags in running bond, greyscale (tint with material.color); one tile spans 4 m when uv is in metres / 4. */
+export const flagTexture = () =>
+  once('flag', () => {
+    const S = 512, r = rng(41), [c, g] = canvas(S), px = S / 4 // 128 px per metre
+    g.fillStyle = '#6e6a64'
+    g.fillRect(0, 0, S, S)
+    let y = 0
+    for (const rh of [0.8, 0.7, 0.9, 0.8, 0.8]) { // metres; sums to 4
+      const x0 = r() * 1.2
+      for (let x = x0; x < x0 + 4 - 1e-6;) {
+        let w = 0.9 + r() * 0.8
+        if (x0 + 4 - (x + w) < 0.6) w = x0 + 4 - x
+        const t = Math.round(205 * (0.82 + r() * 0.16))
+        g.fillStyle = `rgb(${t},${t - 4},${t - 10})`
+        for (const ox of [0, -4]) g.fillRect((x + ox) * px + 2, y * px + 2, w * px - 4, rh * px - 4)
+        x += w
+      }
+      y += rh
+    }
+    const img = g.getImageData(0, 0, S, S), n1 = tileableField(S, 44, 8, 3), n2 = tileableField(S, 45, 48, 2)
+    for (let i = 0; i < S * S; i++) {
+      const n = (n1[i] - 0.5) * 36 + (n2[i] - 0.5) * 22
+      img.data[i * 4] += n; img.data[i * 4 + 1] += n; img.data[i * 4 + 2] += n
+    }
+    g.putImageData(img, 0, 0)
+    return tex(c)
+  })
+
+/** Large polished slabs with faint veins and fine joints; one tile spans 2 m. */
+export const marbleTexture = () =>
+  once('marble', () => {
+    const S = 512, r = rng(43), [c, g] = canvas(S), n1 = tileableField(S, 46, 4, 4), n2 = tileableField(S, 47, 10, 3)
+    const img = g.createImageData(S, S)
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x, vein = Math.abs(Math.sin((n1[i] * 5 + n2[i] * 1.5) * Math.PI))
+        let v = 0.93 + (n2[i] - 0.5) * 0.07 - Math.pow(1 - vein, 16) * 0.14 + (r() - 0.5) * 0.02
+        if (x % 256 < 2 || y % 256 < 2) v *= 0.82 // joints every metre
+        img.data[i * 4] = 255 * v; img.data[i * 4 + 1] = 252 * v; img.data[i * 4 + 2] = 246 * v; img.data[i * 4 + 3] = 255
+      }
+    g.putImageData(img, 0, 0)
+    return tex(c)
+  })
+
+/** Lime plaster: a gentle trowelled mottle, greyscale for tinting; one tile spans 4 m. */
+export const plasterTexture = () =>
+  once('plaster', () => {
+    const S = 256, [c, g] = canvas(S), n = tileableField(S, 48, 6, 4)
+    const img = g.createImageData(S, S)
+    for (let i = 0; i < S * S; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255 * (0.9 + (n[i] - 0.5) * 0.16); img.data[i * 4 + 3] = 255 }
+    g.putImageData(img, 0, 0)
+    return tex(c)
+  })

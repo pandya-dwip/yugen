@@ -24,7 +24,7 @@ export interface Veg {
 export interface Basin { pond: { x: number; z: number; r: number }; stream: V2[]; streamWidth: number; seed: number; y: number; depth: number; /** the runnel's end pours over an edge */ lip?: boolean }
 
 export interface Level {
-  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain' | 'grandVillage' | 'hollow'
+  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain' | 'grandVillage' | 'hollow' | 'battle' | 'summit'
   cx: number
   cz: number
   topY: number
@@ -66,7 +66,7 @@ const lowerRadius = (a: number) =>
   6.3 + 0.55 * Math.sin(2 * a + 1.2) + 0.35 * Math.sin(3 * a) + 0.2 * Math.sin(5 * a + 2) + 0.1 * Math.sin(8 * a + 1)
 
 /** Radius of a level's rock wall at a given depth below the top: a sheer cliff, then a rounded, undercut belly. */
-export const cliffOf = (L: Level) => ({ upper: 0.42, lower: 0.25 } as Partial<Record<Level['name'], number>>)[L.name] ?? 0.34
+export const cliffOf = (L: Level) => ({ upper: 0.42, lower: 0.25, summit: 0.58 } as Partial<Record<Level['name'], number>>)[L.name] ?? 0.34
 export function bodyRadius(level: Level, a: number, depth: number) {
   const R = level.radius(a)
   const t = Math.min(1, depth / level.depth), cliff = cliffOf(level)
@@ -505,19 +505,69 @@ export const HOLLOW_FALLS = (() => {
   }
   return out
 })()
+
+// ======================= The Grand Battle Island (south of the Great Tree) =======================
+// Two layers: the broad lower field holds the Fortress Arena and the Open Arena either side of a central grand
+// staircase, which climbs a sheer 12 m cliff to the summit mesa and the Celestial Arena.
+/** where the stone arch leaves the Great Tree's clear south rim; the island lies straight out from it */
+const BI_A = rimPoint(greatTree, 1.5, 1.3)
+const BI_C: V2 = [rimPoint(greatTree, 1.5)[0], rimPoint(greatTree, 1.5)[1] + 43]
+/** Battle Island frame: local +z faces the Great Tree (the front, where the bridge lands), x across it */
+export const BI = { yaw: Math.PI, f: (x: number, z: number): V2 => [BI_C[0] - x, BI_C[1] - z] }
+export const bil = BI.f
+/** the summit stands on the back of the lower field: its frame is the island's, moved 40 m back */
+export const SUMMIT_Z = -40
+export const sml = (x: number, z: number) => bil(x, z + SUMMIT_Z)
+const at2 = (p: V2) => ({ x: p[0], z: p[1] })
+export const battle = level({
+  name: 'battle', cx: BI_C[0], cz: BI_C[1], topY: -1.0, depth: 22, seed: 181, span: 52,
+  radius: (a) => superR(a, 50, 33, 4) * (1 + 0.012 * Math.sin(3 * a + 0.7) + 0.008 * Math.sin(5 * a + 1.9) + 0.004 * Math.sin(11 * a)),
+  pond: { ...at2(bil(-27, 26)), r: 2.8 }, // the fortress garden pond
+  stream: [],
+  streamWidth: 0.3,
+  pads: [
+    { ...at2(bil(-27, 6.25)), r: 21.5, y: 0.25, ease: 4 }, // the fortress
+    { ...at2(bil(27, 3)), r: 15.5, y: 0.2, ease: 4 }, // the open arena
+    { ...at2(bil(0, 19)), r: 8, y: 0.2, ease: 4 }, // the plaza at the foot of the stairs
+  ],
+  veg: veg(18000, 260, 2200, 140, { hue: 0.01, vines: 280, tint: [0.98, 1.04, 0.94], bamboo: [0.85, 0.4], palette: ['#ffd1dc', '#fff6e8', '#f6a8c0', '#ffe08a', '#d8c4ff'] }),
+})
+export const summit = level({
+  name: 'summit', cx: sml(0, 0)[0], cz: sml(0, 0)[1], topY: 11.0, depth: 30, seed: 191, span: 28,
+  radius: (a) => 26 * (1 + 0.016 * Math.sin(3 * a + 0.5) + 0.01 * Math.sin(5 * a + 2.0) + 0.005 * Math.sin(9 * a + 1)),
+  pond: { ...at2(sml(-14.0, 16.8)), r: 1.5 }, // the garden pool left of the Gate of Heaven
+  stream: [],
+  streamWidth: 0.3,
+  pads: [{ ...at2(sml(0, 0)), r: 21.5, y: 0.3, ease: 3 }],
+  veg: veg(3000, 60, 800, 30, { hue: 0.006, vines: 220, tint: [0.97, 1.03, 0.95], palette: ['#ffd1dc', '#fff6e8', '#f6a8c0', '#ffe08a'] }),
+})
+/** the summit's twin falls, either side of the grand staircase, dropping 12 m into pools on the lower field */
+export const BATTLE_FALLS = ([-1, 1] as const).map((s) => {
+  const land = bil(s * 12.5, -13.0), a = Math.atan2(land[1] - summit.cz, land[0] - summit.cx), lip = rimPoint(summit, a, 0.1)
+  const dir: V2 = [Math.cos(a), Math.sin(a)], y0 = summit.topY - 0.12, y1 = battle.topY - 0.12, time = Math.sqrt((2 * (y0 - y1)) / 9.8)
+  const speed = Math.hypot(land[0] - lip[0], land[1] - lip[1]) / time
+  return { start: [lip[0], y0, lip[1]] as [number, number, number], dir, speed, time, w0: 1.1, w1: 1.9, land, spring: rimPoint(summit, a, 3.6), side: s }
+})
+summit.basins = BATTLE_FALLS.map((f, i) => ({ pond: { ...at2(f.spring), r: 1.3 }, stream: [f.spring, [f.start[0], f.start[2]]] as V2[], streamWidth: 0.6, seed: 3 + i, y: -0.12, depth: 0.45, lip: true }))
+battle.basins = [
+  ...BATTLE_FALLS.map((f, i) => ({ pond: { ...at2(f.land), r: 2.3 }, stream: [f.land, bil(f.side * 9.6, -12.2)] as V2[], streamWidth: 0.55, seed: 7 + i, y: -0.12, depth: 0.6 })),
+  { pond: { ...at2(bil(30.5, 24.5)), r: 1.7 }, stream: [bil(30.5, 24.5), bil(30.8, 25.0)], streamWidth: 0.25, seed: 11, y: -0.12, depth: 0.5 },
+]
 /** named travel spots for the island picker */
 export const TRAVEL = [
   { name: 'The Grand Village', x: gvl(18.5, 0)[0], z: gvl(18.5, 0)[1], yaw: Math.atan2(gvl(10, 0)[0] - gvl(18.5, 0)[0], gvl(10, 0)[1] - gvl(18.5, 0)[1]) },
   { name: 'The Hollow Mountain', x: hml(0, 19)[0], z: hml(0, 19)[1], yaw: Math.atan2(hml(0, 10)[0] - hml(0, 19)[0], hml(0, 10)[1] - hml(0, 19)[1]) },
+  { name: 'Battle Island', x: bil(0, 29)[0], z: bil(0, 29)[1], yaw: Math.atan2(bil(0, 20)[0] - bil(0, 29)[0], bil(0, 20)[1] - bil(0, 29)[1]) },
+  { name: 'Celestial Arena', x: sml(0, 24.5)[0], z: sml(0, 24.5)[1], yaw: Math.atan2(sml(0, 16)[0] - sml(0, 24.5)[0], sml(0, 16)[1] - sml(0, 24.5)[1]) },
 ]
 
 /** World free-camera bounds shared by App.tsx and Explorer.tsx. */
 export const WORLD_BOUNDS = {
   min: [-108, -65, -92] as [number, number, number],
-  max: [100, 95, 92] as [number, number, number],
+  max: [112, 95, 152] as [number, number, number],
 }
 
-LEVELS.push(greatTree, mountain, grandVillage, hollow)
+LEVELS.push(greatTree, mountain, grandVillage, hollow, battle, summit)
 
 export const LINKS = {
   /** rope suspension bridge: the sanctuary's west lawn to the mansion approach */
@@ -542,6 +592,8 @@ export const LINKS = {
   grandVillage: link(sanctuary, GV_A, grandVillage),
   /** vermilion sky bridge: the village's north-east rim to the Hollow Mountain's open front */
   hollow: link(village, HM_A, hollow),
+  /** great stone arch: the Great Tree's south rim to the front of the Battle Island */
+  battle: link(greatTree, BI_A, battle),
 }
 const L_ = LINKS
 const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
@@ -658,6 +710,30 @@ const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
     { pts: ring(17.6, 0.32, Math.PI * 2 - 0.32, 30), w: 1.1, earth: true },
     { pts: [h(0, 16.4), ...ring(17.6, 0.32, 0.32, 0)], w: 1.1, earth: true },
     { pts: [h(0, 16.4), ...ring(17.6, -0.32, -0.32, 0)], w: 1.1, earth: true },
+  )
+}
+
+{
+  // ---- Battle Island: the bridge road to the plaza, roads round the stair to both arena gates, walks round the arenas
+  const b = bil, s = sml, B = battle, S = summit
+  const ring = (f: typeof bil, cx: number, cz: number, r: number, a0: number, a1: number, n: number): V2[] => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return f(cx + r * Math.sin(a), cz + r * Math.cos(a)) })
+  greatTree.paths.push({ pts: [gtl(2.4, 8.6), gtl(2.2, 12.6), gtl(1.6, 16.2), L_.battle.a], w: 0.8 })
+  B.paths.push(
+    { pts: [L_.battle.b, b(0, 24), b(0, 21)], w: 3.4, earth: true },
+    { pts: [b(-3.5, 19.5), b(-6.8, 14.5), b(-7.6, 9.0), b(-8.6, 6.25), b(-11.2, 6.25)], w: 2.6, earth: true },
+    { pts: [b(3.5, 19.5), b(6.8, 14.5), b(7.4, 8.0), b(9.0, 3.0), b(12.6, 3.0)], w: 2.6, earth: true },
+    // round the open arena, the fortress garden and down to the waterfall pools
+    { pts: ring(b, 27, 3, 18.6, -Math.PI * 0.42, Math.PI * 0.3, 24), w: 1.0 },
+    { pts: ring(b, 27, 3, 18.6, Math.PI * 0.7, Math.PI * 1.42, 24), w: 1.0 },
+    { pts: [b(-7.6, 9.0), b(-7.4, -2.0), b(-8.2, -8.0), b(-8.4, -10.2)], w: 1.0 },
+    { pts: [b(7.4, 8.0), b(7.4, -2.0), b(8.2, -8.0), b(8.4, -10.2)], w: 1.0 },
+    { pts: [b(-6.8, 14.5), b(-6.6, 20.0), b(-8.0, 24.0), b(-18.0, 24.2), b(-24.4, 23.0), b(-27.0, 22.8)], w: 0.8 },
+    { pts: [b(-27.0, 29.3), b(-31.6, 28.8), b(-36.0, 26.0), b(-38.5, 23.0)], w: 0.8 },
+  )
+  // ---- the summit: the arrival terrace to the great gate, the processional way to the arena, a walk round the rim
+  S.paths.push(
+    { pts: [s(0, 26), s(0, 16.6)], w: 3.2 },
+    { pts: ring(s, 0, 0, 24.2, 0.62, Math.PI * 2 - 0.62, 46), w: 1.2, earth: true },
   )
 }
 
@@ -857,6 +933,8 @@ rise(hamlet, hl, [[-8.6, -2.6, 2.4, 0.7], [8.4, 0.6, 2.2, 0.6], [4.0, 7.6, 2.4, 
 rise(sanctuary, sl, [[-7.6, -4.8, 3.4, 1.2], [-1.2, -7.4, 2.4, 0.7], [7.0, -5.2, 2.4, 0.7], [7.6, 3.2, 2.2, 0.6], [-2.6, 7.4, 2.6, 0.7], [-10.2, 3.6, 2.6, 0.8], [2.2, 7.8, 1.8, 0.35]])
 rise(spring, spl, [[-2.4, 1.6, 2.2, 0.9], [2.2, 1.4, 1.8, 0.6], [-1.2, -2.6, 1.8, 0.5]])
 rise(greatTree, gtl, [[-15.0, -3.6, 5.0, 1.7], [14.6, -9.2, 5.4, 2.0], [5.0, -14.8, 4.4, 1.4], [15.2, 7.4, 5.2, 1.8], [-14.2, 9.4, 5.4, 1.9], [-1.0, 15.4, 4.4, 1.3], [-6.6, -14.4, 3.2, 0.8], [0.0, -3.0, 5.6, 0.35]])
+rise(battle, bil, [[47.0, -5.0, 6.0, 5.5], [47.0, 9.5, 5.5, 4.5], [37.0, -20.0, 6.0, 4.2], [40.0, 24.0, 5.5, 3.6], [-44.5, -18.0, 6.0, 2.2], [-15.0, 28.5, 4.0, 1.2], [17.0, 27.5, 4.5, 1.4]])
+rise(summit, sml, [[-21.0, -9.0, 3.4, 0.7], [21.0, -9.0, 3.4, 0.7], [-21.5, 13.0, 3.0, 0.6], [21.5, 13.0, 3.0, 0.6]])
 rise(grandVillage, gvl, [[-8.6, 7.4, 2.6, 0.5], [8.6, -7.4, 2.6, 0.5], [-22.0, 9.0, 3.2, 0.7], [22.0, -9.0, 3.0, 0.6], [-4.4, 20.6, 2.4, 0.5], [4.4, -20.6, 2.4, 0.5]])
 rise(hollow, hml, [[-15.6, 9.6, 3.4, 0.9], [15.8, 8.6, 3.2, 0.8], [-18.4, -6.0, 3.0, 0.7], [17.2, -3.0, 2.6, 0.6], [-6.0, -19.4, 2.6, 0.6], [8.0, -19.0, 2.4, 0.5]])
 rise(mountain, mnl, [[-19.6, 13.6, 7.0, 2.6], [-21.4, 6.0, 5.0, 2.0], [22.6, 9.6, 6.0, 2.3], [-12.2, 19.0, 4.6, 1.4], [16.8, 18.6, 5.0, 1.7], [23.2, 1.2, 5.0, 2.0]])

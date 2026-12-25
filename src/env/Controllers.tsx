@@ -28,7 +28,8 @@ export function TimeController() {
   return null
 }
 
-const WORLD_MID = new THREE.Vector3(-4, 0, -8)
+const mid = new THREE.Vector3()
+let frame = 0
 
 /** Sun/moon key light with shadows, sky/ground hemisphere, fills — and every emissive in the scene. */
 export function LightingController() {
@@ -38,11 +39,16 @@ export function LightingController() {
   const fill = useRef<THREE.DirectionalLight>(null!)
   const bounce = useRef<THREE.DirectionalLight>(null!)
   const glowing = useMemo(emissives, [])
-  useFrame(() => {
+  useFrame(({ camera, gl }) => {
     const { c, n, u } = env
-    // the shadow frustum is centred between the sanctuary and the village terrace
-    key.current.position.copy(env.keyDir).multiplyScalar(60).add(WORLD_MID)
-    key.current.target.position.copy(WORLD_MID)
+    // the shadow frustum follows the camera across the islands, snapped to an 8 m grid so it doesn't shimmer
+    const mx = Math.round(camera.position.x / 8) * 8, mz = Math.round(camera.position.z / 8) * 8
+    // ponytail: shadows redraw every other frame (at once when the frustum jumps); every frame again if a fast mover ever smears
+    gl.shadowMap.autoUpdate = false
+    gl.shadowMap.needsUpdate = (frame = (frame + 1) & 1) === 0 || mx !== mid.x || mz !== mid.z
+    mid.set(mx, 0, mz)
+    key.current.position.copy(env.keyDir).multiplyScalar(60).add(mid)
+    key.current.target.position.copy(mid)
     key.current.target.updateMatrixWorld()
     key.current.color.copy(c.key)
     key.current.intensity = n.keyI * (env.sunDir.y > 0 ? env.sunUp : env.moonUp)

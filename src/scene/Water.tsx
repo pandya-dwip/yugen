@@ -8,7 +8,7 @@ import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { distToPolyline, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { battle, BATTLE_FALLS, distToPolyline, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -436,6 +436,10 @@ export function Water() {
       {HOLLOW_FALLS.map((f, i) => <Fall key={'hf' + i} start={f.start} dir={f.dir} speed={f.speed} time={f.time} w0={f.w0} w1={f.w1} rate={i ? 3.6 : 4} />)}
       <Splash x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} r={0.7} />
       <Mist x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} count={18} spread={0.8} />
+      {/* Battle Island: twin falls from the Celestial Arena down to the lower field */}
+      {BATTLE_FALLS.map((f, i) => <Fall key={'bf' + i} start={f.start} dir={f.dir} speed={f.speed} time={f.time} w0={f.w0} w1={f.w1} rate={4.2} />)}
+      {BATTLE_FALLS.map((f, i) => <Splash key={'bs' + i} x={f.land[0]} y={battle.topY - 0.1} z={f.land[1]} r={1.5} />)}
+      {BATTLE_FALLS.map((f, i) => <Mist key={'bm' + i} x={f.land[0]} y={battle.topY - 0.1} z={f.land[1]} count={24} spread={1.6} />)}
       <Mist x={mountain.stream[mountain.stream.length - 1][0]} y={waterY(mountain) - 18} z={mountain.stream[mountain.stream.length - 1][1]} count={28} spread={3.2} />
     </group>
   )
