@@ -7,6 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js'
+import { explore } from '../explore/store'
 import { tickWind } from '../lib/wind'
 import { clock, hourDelta, tickClock } from './time'
 import { env, evaluate } from './environment'
@@ -50,9 +51,9 @@ export function LightingController() {
     const { c, n, u } = env
     // the shadow frustum follows the camera across the islands, snapped to an 8 m grid so it doesn't shimmer
     const mx = Math.round(camera.position.x / 8) * 8, mz = Math.round(camera.position.z / 8) * 8
-    // ponytail: shadows redraw every other frame (at once when the frustum jumps); every frame again if a fast mover ever smears
+    // ponytail: shadows redraw every other frame on foot, every fourth in the free camera (at once when the frustum jumps)
     gl.shadowMap.autoUpdate = false
-    gl.shadowMap.needsUpdate = (frame = (frame + 1) & 1) === 0 || mx !== mid.x || mz !== mid.z
+    gl.shadowMap.needsUpdate = ++frame % (explore.mode === 'free' ? 4 : 2) === 0 || mx !== mid.x || mz !== mid.z
     mid.set(mx, 0, mz)
     key.current.position.copy(env.keyDir).multiplyScalar(60).add(mid)
     key.current.target.position.copy(mid)
@@ -155,14 +156,37 @@ export function PostFX() {
     const composer = new EffectComposer(gl, target)
     composer.addPass(new RenderPass(scene, camera))
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.45, 1.0)
+    // glow is a blur: half resolution looks the same and costs about 4 ms less on Intel UHD
+    const { setSize } = bloom
+    bloom.setSize = (w, h) => setSize.call(bloom, w / 2, h / 2)
     composer.addPass(bloom)
     composer.addPass(new OutputPass())
     // ponytail: FXAA, not MSAA — 4x MSAA on the half-float target cost ~10 ms/frame on Intel UHD
     composer.addPass(new FXAAPass())
     return { composer, bloom }
   }, [gl, scene, camera])
+  // adaptive resolution: only the 3D targets shrink (the last pass scales them up), so the canvas and the UI stay sharp
+  const res = useRef({ scale: 1, time: 0, frames: 0, wait: 0, backoff: 10 })
+  const adapt = (dt: number) => {
+    const r = res.current
+    if (dt > 0.5) return // tab was hidden
+    r.time += dt
+    r.wait -= dt
+    if (++r.frames < 40) return
+    const ms = (r.time / r.frames) * 1000
+    r.time = r.frames = 0
+    let next = r.scale
+    if (ms > 24 && r.scale > 0.8) {
+      next = r.scale - 0.1
+      // each drop doubles the wait before trying a sharper picture again, so it never flips back and forth
+      r.wait = r.backoff
+      r.backoff = Math.min(120, r.backoff * 2)
+    } else if (ms < 18 && r.scale < 1 && r.wait <= 0) next = r.scale + 0.1
+    next = Math.min(1, Math.max(0.8, Math.round(next * 10) / 10))
+    if (next !== r.scale) fx.composer.setPixelRatio(gl.getPixelRatio() * (r.scale = next))
+  }
   useEffect(() => {
-    fx.composer.setPixelRatio(gl.getPixelRatio())
+    fx.composer.setPixelRatio(gl.getPixelRatio() * res.current.scale)
     fx.composer.setSize(size.width, size.height)
   }, [fx, gl, size])
   useEffect(() => {
@@ -187,6 +211,7 @@ export function PostFX() {
     fx.bloom.strength = 0.2 + lamps * 0.32
     fx.bloom.radius = 0.35 + lamps * 0.25
     fx.bloom.threshold = 1.1 - lamps * 0.1
+    adapt(dt)
     fx.composer.render(dt)
   }, 1)
   return null

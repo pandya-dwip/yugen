@@ -81,8 +81,7 @@ export function rockSkin(k: Kit, g: THREE.BufferGeometry, green = true) {
     for (let f = 0; f < 3; f++) c.toArray(cols, (i + f) * 3)
   }
   n.setAttribute('color', new THREE.BufferAttribute(cols, 3))
-  if (!k.parts.has(rockMat)) k.parts.set(rockMat, [])
-  k.parts.get(rockMat)!.push(n)
+  k.put(rockMat, n)
 }
 function cap(poly: P[], a: number) {
   const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([r, y]) => new THREE.Vector2(r, y))))

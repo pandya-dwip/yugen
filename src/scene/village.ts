@@ -3,7 +3,7 @@
 // whole village) and records, from the same calls, collision proxies, walkable surfaces, grass-free ground,
 // ground paint and lantern glows — what you see and what you walk on come from one place.
 import * as THREE from 'three'
-import { mergeGeometries, taperedTube } from '../lib/geometry'
+import { mergeGeometries, share, taperedTube } from '../lib/geometry'
 import { rng } from '../lib/noise'
 import { mats } from './materials'
 import { andon, barrels, bucket, footing, gableRoof, hedge, hipRoof, flagstone, kanban, kasaGeo, layPaths, koshi, leafBall, machiya, noren, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
@@ -74,9 +74,21 @@ export function quad(p: number[][], uv: number[][]) {
 }
 
 // ---------- the builder ----------
+/** Level of detail, by how thick a piece is: solid parts always show; slim timber goes at 70 m; lattice bars, tile rows
+ *  and rafters at 45 m — they are finer than the shadow map can hold, so they never enter it. */
+const TIERS = [{ far: Infinity, cast: true }, { far: 70, cast: true }, { far: 45, cast: false }]
+const size = new THREE.Vector3()
+function tierOf(g: THREE.BufferGeometry, sx: number, sy: number, sz: number) {
+  if (g.userData.fine) return 2
+  if (!g.boundingBox) g.computeBoundingBox()
+  g.boundingBox!.getSize(size)
+  const mid = [Math.abs(size.x * sx), Math.abs(size.y * sy), Math.abs(size.z * sz)].sort((a, b) => a - b)[1]
+  return mid < 0.05 ? 2 : mid < 0.11 ? 1 : 0
+}
+
 export class Kit {
   constructor(public L: Level = village) {}
-  parts = new Map<Mat, THREE.BufferGeometry[]>()
+  parts = new Map<Mat, THREE.BufferGeometry[][]>()
   solids: Solid[] = []
   surfs: Surf[] = []
   clear: WBox[] = []
@@ -127,8 +139,12 @@ export class Kit {
     const geo = norm(g)
     this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz, 'YXZ')), this.sc.set(sx, sy, sz))
     geo.applyMatrix4(this.m.premultiply(this.F))
-    if (!this.parts.has(mat)) this.parts.set(mat, [])
-    this.parts.get(mat)!.push(geo)
+    this.put(mat, geo, tierOf(g, sx, sy, sz))
+  }
+  /** a world-space piece as it is; tier: see TIERS */
+  put(mat: Mat, geo: THREE.BufferGeometry, tier = 0) {
+    if (!this.parts.has(mat)) this.parts.set(mat, TIERS.map(() => []))
+    this.parts.get(mat)![tier].push(geo)
   }
   /** box standing on y */
   box(mat: Mat, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, rx = 0, rz = 0) {
@@ -229,11 +245,18 @@ export class Kit {
   bed(x: number, z: number, hw: number, hd: number, ry = 0) { this.beds.push(this.wb(x, z, hw, hd, ry)) }
 
   meshes() {
-    return [...this.parts].map(([mat, list]) => {
-      const g = mergeGeometries(list)!
-      if (mat.userData.uvm) worldUV(g, mat.userData.uvm)
-      g.computeBoundingSphere()
-      return { mat, geo: g }
+    const tris = (l: THREE.BufferGeometry[]) => l.reduce((n, g) => n + g.attributes.position.count / 3, 0)
+    return [...this.parts].flatMap(([mat, tiers]) => {
+      // a tier must be worth its own draw call, or it stays with the solid parts
+      for (const t of [1, 2]) if (tris(tiers[t]) < 1500) tiers[0].push(...tiers[t].splice(0))
+      return tiers.flatMap((list, t) => {
+        if (!list.length) return []
+        const flat = mergeGeometries(list)!
+        if (mat.userData.uvm) worldUV(flat, mat.userData.uvm)
+        const g = share(flat)
+        g.computeBoundingSphere()
+        return [{ mat, geo: g, ...TIERS[t] }]
+      })
     })
   }
 }

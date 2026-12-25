@@ -75,13 +75,14 @@ export function Inhabitants() {
     })
   }, [])
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime
     updateNpcRim()
     for (const r of npcs) {
       const playingThis = explore.character === r.id
-      r.root.visible = !playingThis
-      if (!playingThis) r.animate(r, t + r.phaseOffset)
+      // a person is a few pixels tall past 90 m: neither drawn nor animated there
+      r.root.visible = !playingThis && camera.position.distanceToSquared(r.root.position) < 90 * 90
+      if (r.root.visible) r.animate(r, t + r.phaseOffset)
     }
   })
 

@@ -5,6 +5,28 @@ import { fbm3, rng } from './noise'
 
 export { mergeGeometries }
 
+/** Share the corners of neighbouring triangles (both halves of every quad), so the GPU works through a third fewer
+ *  vertices. Looks only a few corners back: near linear, unlike mergeVertices, and nothing moves. */
+export function share(g: THREE.BufferGeometry) {
+  if (g.index) return g
+  const attrs = Object.entries(g.attributes), n = g.attributes.position.count, keep: number[] = [], index = new Uint32Array(n)
+  for (let i = 0; i < n; i++) {
+    let hit = -1
+    for (let k = keep.length - 1; k >= Math.max(0, keep.length - 8) && hit < 0; k--) {
+      const j = keep[k]
+      if (attrs.every(([, a]) => { for (let q = 0; q < a.itemSize; q++) if (Math.abs(a.array[i * a.itemSize + q] - a.array[j * a.itemSize + q]) > 1e-4) return false; return true })) hit = k
+    }
+    index[i] = hit < 0 ? keep.push(i) - 1 : hit
+  }
+  const out = new THREE.BufferGeometry()
+  for (const [name, a] of attrs) {
+    const s = a.itemSize, arr = new Float32Array(keep.length * s)
+    keep.forEach((i, j) => { for (let q = 0; q < s; q++) arr[j * s + q] = a.array[i * s + q] })
+    out.setAttribute(name, new THREE.BufferAttribute(arr, s))
+  }
+  return out.setIndex(new THREE.BufferAttribute(index, 1))
+}
+
 /** Smooth a non-indexed geometry (welds duplicate positions, recomputes normals). */
 export function smooth(g: THREE.BufferGeometry) {
   g.deleteAttribute('normal')

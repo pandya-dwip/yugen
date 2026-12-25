@@ -73,6 +73,8 @@ export interface RowStyle { gap: number; r: number }
 export const KAWARA: RowStyle = { gap: 0.3, r: 0.05 }
 export const BATTEN: RowStyle = { gap: 0.52, r: 0.032 }
 
+/** detail the level-of-detail pass drops at a distance (see Kit) */
+const fine = (s: Soup) => { const g = s.geometry(); g.userData.fine = true; return g }
 /** tile rows and rafters that belong on a hip or skirt roof */
 export function hipDetail(o: RoofOpts, style: RowStyle | null) {
   const { at, ridgeHalf } = roofGeometry({ ...o, rings: 1, perSide: 2 }), { hw, hd, sMin = 0, tile = 0.9 } = o
@@ -94,7 +96,7 @@ export function hipDetail(o: RoofOpts, style: RowStyle | null) {
       if (0.975 - s0 > 0.04) rafter(rafters, line(x, s0, 0.975, 2), dir, 0.065, 0.085, 0.1)
     }
   }
-  return { rows: rows.geometry(), rafters: rafters.geometry() }
+  return { rows: fine(rows), rafters: fine(rafters) }
 }
 
 export interface GableOpts { len: number; depth: number; h: number; over: number; side: number; tile: number; eave: number; style: RowStyle | null }
@@ -145,7 +147,7 @@ export function gableGeometry(o: GableOpts) {
   }
   return {
     surface: surface.geometry(), under: under.geometry(), edge: edge.geometry(), barge: barge.geometry(),
-    rows: rows.geometry(), rafters: rafters.geometry(), fill: fill.geometry(), X, y, sori, run,
+    rows: fine(rows), rafters: fine(rafters), fill: fill.geometry(), X, y, sori, run,
   }
 }
 
@@ -183,7 +185,7 @@ export function pentGeometry(w: number, depth: number, drop: number, tile: numbe
   edge.quad(pt(1, -X), pt(1, X), pt(1, X, -eave), pt(1, -X, -eave), [0, 0, 1])
   if (style) for (const x of centred(X - style.r, style.gap)) tileRow(rows, [pt(0, x), pt(0.33, x), pt(0.67, x), pt(1, x)], [1, 0, 0], style.r, tile)
   for (const x of centred(X - 0.08, 0.42)) rafter(rafters, [pt(0, x), pt(0.5, x), pt(0.95, x)], [1, 0, 0], 0.055, 0.07, eave)
-  return { surface: surface.geometry(), under: under.geometry(), edge: edge.geometry(), rows: rows.geometry(), rafters: rafters.geometry() }
+  return { surface: surface.geometry(), under: under.geometry(), edge: edge.geometry(), rows: fine(rows), rafters: fine(rafters) }
 }
 
 /** many-sided swept roof (tree houses, drum towers): eave radius R, open collar of radius r0 at the top */
@@ -210,5 +212,5 @@ export function polyRoofGeometry(R: number, r0: number, h: number, sides: number
     for (const x of centred(wide(1) - 0.14, 0.42)) { const s0 = Math.max(first(x), 0.6); if (s0 < 0.94) rafter(rafters, line(x, s0, 0.975, 2), t, 0.06, 0.08, eave - 0.02) }
     tileRow(hips, Array.from({ length: 8 }, (_, i) => pt(i / 7, 1, 0.03)), t, style ? 0.085 : 0.05, tile)
   }
-  return { surface: surface.geometry(), under: under.geometry(), edge: edge.geometry(), rows: rows.geometry(), rafters: rafters.geometry(), hips: hips.geometry() }
+  return { surface: surface.geometry(), under: under.geometry(), edge: edge.geometry(), rows: fine(rows), rafters: fine(rafters), hips: hips.geometry() }
 }

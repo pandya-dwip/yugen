@@ -5,14 +5,13 @@ import * as THREE from 'three'
 import { fbm2, noise3, rng } from '../lib/noise'
 import { Cards, leafMaterial, type Tile } from '../lib/foliage'
 import { addWind } from '../lib/wind'
+import { Field, LodMesh, thin, type Inst } from '../lib/lod'
 import { groundBlocks, heightAt, isFree, LEVELS, pondDist, distToPolyline, radialT, waterY, type Level } from './world'
 import { mats, TREE_WEIGHT } from './materials'
 import { GROVES, rockSpots, SHRUBS, TREES, type TreeKind } from './placements'
 import { buildTree, type TreeOpts } from './trees'
 
 // ---------- instancing helper ----------
-interface Inst { x: number; y: number; z: number; ry?: number; s?: number; sy?: number; tilt?: number; color?: THREE.Color }
-
 function useInstances(ref: React.RefObject<THREE.InstancedMesh | null>, items: Inst[]) {
   useLayoutEffect(() => {
     const mesh = ref.current!
@@ -40,13 +39,6 @@ function scatter(L: Level, count: number, seed: number, accept: (x: number, z: n
     if (accept(x, z, r)) out.push([x, z])
   }
   return out
-}
-
-/** one instanced mesh of `items` */
-function Many({ items, g, mat, cast = false }: { items: Inst[]; g: THREE.BufferGeometry; mat: THREE.Material; cast?: boolean }) {
-  const ref = useRef<THREE.InstancedMesh>(null)
-  useInstances(ref, items)
-  return items.length ? <instancedMesh ref={ref} args={[g, mat, items.length]} castShadow={cast} receiveShadow /> : null
 }
 
 // ---------- grass ----------
@@ -117,7 +109,7 @@ export function Grass() {
   return (
     <group>
       {data.lawn.map((items, i) => <Lawn key={i} L={LEVELS[i]} items={items} g={data.tuft} mat={data.mat} />)}
-      <Many items={data.reeds} g={data.reed} mat={data.reedMat} />
+      <Field items={data.reeds} g={data.reed} mat={data.reedMat} max={95} />
       <LilyPads />
     </group>
   )
@@ -129,7 +121,8 @@ function Lawn({ L, items, g, mat }: { L: Level; items: Inst[]; g: THREE.BufferGe
   useInstances(ref, items)
   useFrame(({ camera }) => {
     const p = camera.position, d = Math.max(0, Math.hypot(p.x - L.cx, p.y - L.topY, p.z - L.cz) - L.span)
-    ref.current!.count = Math.ceil(items.length * Math.min(1, Math.max(0.24, 1.12 - d / 44)))
+    ref.current!.visible = d < 95 // past the material's cut-off nothing would show
+    ref.current!.count = Math.ceil(items.length * Math.min(1, Math.max(0.12, 1.12 - d / 34)))
   })
   return <instancedMesh ref={ref} args={[g, mat, items.length]} receiveShadow />
 }
@@ -155,7 +148,7 @@ function LilyPads() {
     }
     return { items, g: cards.geometry(), mat: leafMaterial(0, '0.0', 0) }
   }, [])
-  return <Many items={items} g={g} mat={mat} />
+  return <Field items={items} g={g} mat={mat} max={110} />
 }
 
 // ---------- flowers ----------
@@ -213,7 +206,7 @@ export function flowerGeometry(kind: FlowerKind) {
 export const flowerMaterial = () => addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.1, undefined, undefined, 80)
 
 export function Flowers() {
-  const { groups, mat } = useMemo(() => {
+  const { groups, geos, mat } = useMemo(() => {
     const palette = ['#fff6e8', '#f2cf68', '#eaa0b8', '#b3a0dc', '#e8906c', '#a4c8e4']
     const groups: Inst[][] = FLOWER_KINDS.map(() => [])
     for (const L of LEVELS) {
@@ -225,20 +218,20 @@ export function Flowers() {
         groups[waterNear(L, x, z) < 1.6 ? 2 : k].push({ x, y: heightAt(L, x, z) - 0.01, z, ry: r() * 6.3, s: 0.75 + r() * 0.6, color: pal[c] })
       }
     }
-    return { groups, mat: flowerMaterial() }
+    return { groups, geos: FLOWER_KINDS.map(flowerGeometry), mat: flowerMaterial() }
   }, [])
-  return <group>{groups.map((it, i) => <Many key={i} items={it} g={flowerGeometry(FLOWER_KINDS[i])} mat={mat} />)}</group>
+  return <group>{groups.map((it, i) => <Field key={i} items={it} g={geos[i]} mat={mat} max={60} />)}</group>
 }
 
 // ---------- trees ----------
 const canopyMat = () => leafMaterial(0.06, TREE_WEIGHT, 0.7)
 
 export function Tree({ position, opts, rotation = 0 }: { position: [number, number, number]; opts: TreeOpts; rotation?: number }) {
-  const { wood, canopy, mat } = useMemo(() => ({ ...buildTree(opts), mat: canopyMat() }), [opts])
+  const { wood, farWood, canopy, farCanopy, mat } = useMemo(() => ({ ...buildTree(opts), mat: canopyMat() }), [opts])
   return (
     <group position={position} rotation-y={rotation}>
-      <mesh geometry={wood} material={mats().treeWood} castShadow receiveShadow />
-      <mesh geometry={canopy} material={mat} castShadow receiveShadow />
+      <LodMesh g={wood} far={farWood} mat={mats().treeWood} />
+      <LodMesh g={canopy} far={farCanopy} mat={mat} />
     </group>
   )
 }
@@ -276,8 +269,8 @@ export function Trees() {
     <group>
       {sets.map((s, i) => (
         <group key={i}>
-          <Many items={s.items} g={s.wood} mat={mats().treeWood} cast />
-          <Many items={s.items} g={s.canopy} mat={s.mat} cast />
+          <Field items={s.items} g={s.wood} far={s.farWood} mat={mats().treeWood} cast />
+          <Field items={s.items} g={s.canopy} far={s.farCanopy} mat={s.mat} cast />
         </group>
       ))}
     </group>
@@ -306,9 +299,9 @@ export function Shrubs() {
       groups[k].push({ x, y: heightAt(L, x, z) - 0.04, z, s: s * 1.12, sy: s * (0.95 + r() * 0.3), ry: r() * 6, color: new THREE.Color(tone, tone * (0.97 + r() * 0.06), tone * 0.96) })
     })
     const geos = [shrubGeometry('broad', false, '#2b4a2a', '#7d9c50', 5), shrubGeometry('azalea', false, '#93506a', '#efb4c6', 6), shrubGeometry('broad', true, '#304d2c', '#93aa5c', 7)]
-    return { sets: groups.map((items, i) => ({ items, g: geos[i] })), mat: leafMaterial(0.03, 'max(position.y, 0.0)', 0.8) }
+    return { sets: groups.map((items, i) => ({ items, g: geos[i], far: thin(geos[i], 0.34, 1.6) })), mat: leafMaterial(0.03, 'max(position.y, 0.0)', 0.8) }
   }, [])
-  return <group>{sets.map((s, i) => <Many key={i} items={s.items} g={s.g} mat={mat} cast />)}</group>
+  return <group>{sets.map((s, i) => <Field key={i} items={s.items} g={s.g} far={s.far} mat={mat} cast swap={30} />)}</group>
 }
 
 // ---------- bamboo grove ----------
@@ -362,7 +355,10 @@ export function Bamboo() {
       }
     const w = 'max(position.y,0.0) * max(position.y,0.0)'
     return {
-      sets: groups.map((items, i) => ({ items, ...bambooGeometry(6 + i * 5) })),
+      sets: groups.map((items, i) => {
+        const { culm, leaves } = bambooGeometry(6 + i * 5)
+        return { items, culm, leaves, far: thin(leaves, 0.5, 1.4) }
+      }),
       culmMat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true }), 0.012, w, 0), leafMat: leafMaterial(0.012, w, 1.2),
     }
   }, [])
@@ -370,8 +366,8 @@ export function Bamboo() {
     <group>
       {sets.map((s, i) => (
         <group key={i}>
-          <Many items={s.items} g={s.culm} mat={culmMat} cast />
-          <Many items={s.items} g={s.leaves} mat={leafMat} cast />
+          <Field items={s.items} g={s.culm} mat={culmMat} cast />
+          <Field items={s.items} g={s.leaves} far={s.far} mat={leafMat} cast />
         </group>
       ))}
     </group>
@@ -393,8 +389,6 @@ function fernGeometry() {
 }
 
 export function Undergrowth() {
-  const fernRef = useRef<THREE.InstancedMesh>(null)
-  const mossRef = useRef<THREE.InstancedMesh>(null)
   const { ferns, moss, fernGeo, mossGeo, fernMat, mossMat } = useMemo(() => {
     const ferns: Inst[] = [], moss: Inst[] = []
     const c = new THREE.Color()
@@ -445,12 +439,10 @@ export function Undergrowth() {
       mossMat: new THREE.MeshLambertMaterial({ color: '#ffffff' }),
     }
   }, [])
-  useInstances(fernRef, ferns)
-  useInstances(mossRef, moss)
   return (
     <group>
-      <instancedMesh ref={fernRef} args={[fernGeo, fernMat, ferns.length]} receiveShadow />
-      <instancedMesh ref={mossRef} args={[mossGeo, mossMat, moss.length]} receiveShadow />
+      <Field items={ferns} g={fernGeo} mat={fernMat} max={60} />
+      <Field items={moss} g={mossGeo} mat={mossMat} max={60} />
     </group>
   )
 }

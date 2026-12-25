@@ -2,6 +2,7 @@
 // on the twigs, so branch structure shows through the crown and no two outlines are spheres.
 import * as THREE from 'three'
 import { mergeGeometries, taperedTube } from '../lib/geometry'
+import { thin } from '../lib/lod'
 import { Cards, crownNormal, type Tile } from '../lib/foliage'
 import { rng } from '../lib/noise'
 
@@ -199,10 +200,8 @@ export function buildTree(o: TreeOpts) {
       }
     }
   }
-  const strip = (g: THREE.BufferGeometry) => {
-    const n = g.index ? g.toNonIndexed() : g
-    if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2))
-    return n
-  }
-  return { wood: mergeGeometries(wood.map(strip))!, canopy: cards.geometry() }
+  for (const g of wood) if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i))
+  const w = mergeGeometries(wood)!, canopy = cards.geometry()
+  // far shapes: the main branches, and a third of the leaf cards grown to fill the same crown
+  return { wood: w, canopy, farWood: thin(w, 0.35, 1, true), farCanopy: thin(canopy, 0.34, 1.6) }
 }

@@ -6,6 +6,7 @@ import { noise3, rng, smoothstep } from '../lib/noise'
 import { groundTexture, type GroundBounds } from '../lib/textures'
 import { mergeGeometries, rockGeometry, taperedTube } from '../lib/geometry'
 import { Cards, leafMaterial } from '../lib/foliage'
+import { lod } from '../lib/lod'
 import { patchRock } from '../lib/rockShader'
 import { injectFog } from '../env/heightFog'
 import { rockDetail } from '../lib/textures'
@@ -57,7 +58,17 @@ function topGeometry(L: Level, B: GroundBounds) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setIndex(idx)
   g.computeVertexNormals()
-  return g
+  // from afar: the same ground through every other ring and spoke (the ragged lip keeps its rings)
+  const rings = [...Array.from({ length: NR / 2 + 1 }, (_, i) => i * 2), NR + 1, NR + LIP], coarse: number[] = []
+  for (let i = 0; i < rings.length - 1; i++)
+    for (let j = 0; j < NS; j += 2) {
+      const a = rings[i] * (NS + 1) + j, b = rings[i + 1] * (NS + 1) + j
+      coarse.push(a, a + 2, b, b, a + 2, b + 2)
+    }
+  const far = new THREE.BufferGeometry()
+  for (const k of ['position', 'uv', 'normal']) far.setAttribute(k, g.attributes[k])
+  far.setIndex(coarse)
+  return { near: g, far }
 }
 
 /** A coarse body, drawn into the shadow map only: islands shade each other without re-drawing all their rock. */
@@ -75,8 +86,8 @@ function shadeGeometry(L: Level) {
 }
 const casterMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
 
-function bodyGeometry(L: Level) {
-  const NS = L.span > 14 ? 260 : 200, NV = 60, cliff = cliffOf(L)
+function bodyGeometry(L: Level, detail = 1) {
+  const NS = Math.round((L.span > 14 ? 260 : 200) * detail), NV = 60 * detail, cliff = cliffOf(L)
   const pos: number[] = [], idx: number[] = []
   for (let j = 0; j <= NS; j++) {
     // one column per direction: turf lip → soil → cliff → belly, with the hanging spurs added below the cliff
@@ -145,8 +156,8 @@ const blocked = (L: Level, a: number, pad = 1) => {
 /** Roots grip the cliff: each follows the rock face down, forks, and only its tip hangs free. */
 function rootsGeometry() {
   const r = rng(77)
-  const parts: THREE.BufferGeometry[] = []
-  for (const L of LEVELS) {
+  return LEVELS.map((L) => {
+    const parts: THREE.BufferGeometry[] = []
     const n = Math.round(L.span * 2.6)
     for (let i = 0; i < n; i++) {
       const a0 = r() * TAU
@@ -166,14 +177,15 @@ function rootsGeometry() {
       run(a0, d0, len, rad, drift)
       run(a0 + (drift * 0.35) / R, d0 + len * 0.35, len * (0.4 + r() * 0.4), rad * 0.55, drift + (r() < 0.5 ? 1 : -1) * (0.6 + r() * 0.6))
     }
-  }
-  return mergeGeometries(parts)!
+    return mergeGeometries(parts)!
+  })
 }
 
 /** Ivy and moss curtains spilling over the lips, thick in some stretches and absent in others. */
 function vinesGeometry() {
-  const r = rng(31), cards = new Cards(), lo = new THREE.Color('#38562a'), hi = new THREE.Color('#86a24e')
-  for (const L of LEVELS) {
+  const r = rng(31), lo = new THREE.Color('#38562a'), hi = new THREE.Color('#86a24e')
+  return LEVELS.map((L) => {
+    const cards = new Cards()
     const n = Math.round((L.veg.vines ?? 100) * 1.5)
     for (let i = 0; i < n; i++) {
       const a = r() * TAU, R = L.radius(a)
@@ -186,8 +198,8 @@ function vinesGeometry() {
         return { c: new THREE.Vector3(L.cx + out.x * rr, y0 + 0.02 - d, L.cz + out.z * rr), h: side, n: nrm, v, col: c.clone().multiplyScalar(1 - v * 0.25) }
       }), r() < 0.5)
     }
-  }
-  return cards.geometry()
+    return cards.geometry()
+  })
 }
 
 /** Painted ground + world-space detail so close-ups never look blurry, and macro tone variation. */
@@ -232,13 +244,15 @@ function groundMaterial(map: THREE.Texture) {
   return m
 }
 
+const nearTop = lod(0, 35), farTop = lod(35), nearBody = lod(0, 60), farBody = lod(60), nearRoots = lod(0, 100)
+
 export function Island() {
   const data = useMemo(() => {
     const tops = LEVELS.map((L) => ({
       geo: topGeometry(L, boundsOf(L)),
       map: groundTexture(L, boundsOf(L), paintOf(L)),
     }))
-    const bodies = LEVELS.map(bodyGeometry)
+    const bodies = LEVELS.map((L) => ({ near: bodyGeometry(L), far: bodyGeometry(L, 0.5) }))
     return { tops, bodies, shades: mergeGeometries(LEVELS.map(shadeGeometry)), roots: rootsGeometry(), vines: vinesGeometry() }
   }, [])
 
@@ -253,14 +267,20 @@ export function Island() {
   return (
     <group>
       {data.tops.map((t, i) => (
-        <mesh key={i} geometry={t.geo} material={groundMats[i]} receiveShadow />
+        <group key={i}>
+          <mesh ref={nearTop} geometry={t.geo.near} material={groundMats[i]} receiveShadow />
+          <mesh ref={farTop} geometry={t.geo.far} material={groundMats[i]} receiveShadow />
+        </group>
       ))}
       {data.bodies.map((g, i) => (
-        <mesh key={i} geometry={g} material={rockMats[i]} receiveShadow />
+        <group key={i}>
+          <mesh ref={nearBody} geometry={g.near} material={rockMats[i]} receiveShadow />
+          <mesh ref={farBody} geometry={g.far} material={rockMats[i]} receiveShadow />
+        </group>
       ))}
       {data.shades && <mesh geometry={data.shades} material={casterMat} castShadow />}
-      <mesh geometry={data.roots} material={rootMat} />
-      <mesh geometry={data.vines} material={vineMat} />
+      {data.roots.map((g, i) => <mesh key={i} ref={nearRoots} geometry={g} material={rootMat} />)}
+      {data.vines.map((g, i) => <mesh key={i} geometry={g} material={vineMat} />)}
       <FloatingShards />
     </group>
   )

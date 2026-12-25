@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { mergeGeometries, rockGeometry, taperedTube } from '../lib/geometry'
+import { mergeGeometries, share, rockGeometry, taperedTube } from '../lib/geometry'
 import { addWind, windTime } from '../lib/wind'
 import { heightAt, lower, STAIR_RAIL, STAIRS, stairAt, upper, type Level } from './world'
 import { casts, geo, mats } from './materials'
@@ -33,7 +33,7 @@ function Baked({ children }: { children: ReactNode }) {
       parts.get(mat)!.push(g)
     })
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMeshes([...parts].map(([mat, list]) => ({ mat, geo: mergeGeometries(list)! })))
+    setMeshes([...parts].map(([mat, list]) => ({ mat, geo: share(mergeGeometries(list)!) })))
   }, [meshes])
   return <group ref={ref}>{meshes ? meshes.map(({ mat, geo }, i) => <mesh key={i} geometry={geo} material={mat} castShadow={casts(mat)} receiveShadow />) : children}</group>
 }
