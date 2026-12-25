@@ -96,8 +96,10 @@ export class Kit {
     const p = this.v.set(x, 0, z).applyMatrix4(this.F)
     return [p.x, p.z]
   }
+  /** builders on raised floors (the mountain's terraces) set this: world (x, z) → floor y, null for the terrain */
+  ground?: (x: number, z: number) => number | null
   /** local ground height at local (x, z) */
-  gy(x: number, z: number) { return heightAt(this.L, ...this.w(x, z)) - this.oy }
+  gy(x: number, z: number) { const [wx, wz] = this.w(x, z); return (this.ground?.(wx, wz) ?? heightAt(this.L, wx, wz)) - this.oy }
   wb(x: number, z: number, hw: number, hd: number, ry = 0): WBox {
     const [wx, wz] = this.w(x, z), r = this.ry + ry
     return { x: wx, z: wz, hw, hd, c: Math.cos(-r), s: Math.sin(-r) }

@@ -265,7 +265,7 @@ export function Trees() {
   const sets = useMemo(() => {
     const mat = canopyMat()
     return [...new Set(TREES.map((t) => t.kind))].flatMap((kind) => {
-      const all: Inst[] = TREES.filter((t) => t.kind === kind).map((t) => ({ x: t.x, y: heightAt(t.L, t.x, t.z), z: t.z, ry: t.rot ?? 0, s: t.s ?? 1 }))
+      const all: Inst[] = TREES.filter((t) => t.kind === kind).map((t) => ({ x: t.x, y: t.y ?? heightAt(t.L, t.x, t.z), z: t.z, ry: t.rot ?? 0, s: t.s ?? 1 }))
       const twin = TWINS[kind]
       const make = (o: TreeOpts, items: Inst[]) => ({ ...buildTree(o), items, mat })
       return twin ? [make(TREE_KINDS[kind], all.filter((_, i) => i % 2 === 0)), make({ ...TREE_KINDS[kind], ...twin }, all.filter((_, i) => i % 2 === 1))] : [make(TREE_KINDS[kind], all)]
@@ -417,7 +417,7 @@ export function Undergrowth() {
         else cushion(rk.L, rk.x + Math.cos(a) * d * 0.9, rk.z + Math.sin(a) * d * 0.9, 0.35 + rk.s * 0.4)
       }
     }
-    for (const t of TREES) for (let k = 0; k < 4; k++) {
+    for (const t of TREES) for (let k = 0; k < 4 && t.y === undefined; k++) {
       const a = r() * 6.3, d = 0.6 + r() * 0.9
       if (k < 1) fern(t.L, t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, 1)
       else cushion(t.L, t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, 0.4)

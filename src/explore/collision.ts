@@ -141,7 +141,7 @@ export function world() {
     const s = l.s ?? 1, y = heightAt(l.L, l.x, l.z)
     solids.push({ k: 'c', x: l.x, z: l.z, r: (l.kind === 'yukimi' ? 0.55 : 0.36) * s, y0: y - 0.3, y1: y + (l.kind === 'yukimi' ? 1.45 : 2.3) * s })
   }
-  for (const t of TREES) treeProxies(TREE_KINDS[t.kind], t.x, heightAt(t.L, t.x, t.z), t.z, t.rot ?? 0, solids, t.s)
+  for (const t of TREES) treeProxies(TREE_KINDS[t.kind], t.x, t.y ?? heightAt(t.L, t.x, t.z), t.z, t.rot ?? 0, solids, t.s)
   treeProxies(SAKURA, SAKURA_POS[0], SAKURA_POS[1], SAKURA_POS[2], 0.6, solids)
   for (const [L, x, z, rad] of GROVES) {
     const y = heightAt(L, x, z)

@@ -239,3 +239,5 @@ body.veil-on .veil { opacity: 1; transition-duration: 0.4s; }
 .loader-status {
   margin: 14px 0 0; font-size: 13px; font-style: italic; letter-spacing: 0.08em; opacity: 0.72;
 }
+
+.char-travel { display: block; padding: 8px 12px 2px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.55; border-top: 1px solid rgba(60, 40, 20, 0.12); margin-top: 4px; }

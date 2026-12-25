@@ -824,6 +824,8 @@ export const SPANS: Span[] = [
   mkSpan('rope', LINKS.greatTree, 0.75, -0.7),
   mkSpan('rope', LINKS.mountain, 0.82, -0.85),
   mkSpan('arch', LINKS.mountainDojo, 0.82, 1.35),
+  mkSpan('rope', LINKS.grandVillage, 0.8, -0.7),
+  mkSpan('arch', LINKS.hollow, 0.85, 1.25),
 ]
 function span(k: Kit, s: Span) {
   const M = mats(), dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], len = Math.hypot(dx, dz), hw = s.hw

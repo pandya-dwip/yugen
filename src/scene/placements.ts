@@ -4,6 +4,7 @@ import { distToPolyline, dl, heightAt, hl, ml, sl, vl, isFree, LEVELS, lower, mo
 import { VGROVES, VSHRUBS, VTREES } from './village'
 import { DGROVES, DROCKS, DSHRUBS, DTREES } from './districts'
 import { EXP_GROVES, EXP_ROCKS, EXP_SHRUBS, EXP_TREES } from './expansion'
+import { FR_GROVES, FR_ROCKS, FR_SHRUBS, FR_TREES } from './frontier'
 
 export const SAKURA_XZ: [number, number] = [4.6, -2.2]
 
@@ -30,14 +31,15 @@ export const PLANKS = { a: [5.45, 12.35] as [number, number], b: [4.6, 13.35] as
 export const TORII = { x: 9.25, z: 3.55, dir: [10.7 - 8.2, 2.7 - 4.6] as [number, number] }
 
 export type TreeKind = 'pine' | 'pine2' | 'maple' | 'maple2' | 'green' | 'mapleSmall' | 'blossom' | 'weeping' | 'cedar'
-interface TreeSpot { kind: TreeKind; L: Level; x: number; z: number; rot?: number; s?: number }
+/** y: a tree on a raised floor (a terrace), not on the island's ground */
+interface TreeSpot { kind: TreeKind; L: Level; x: number; z: number; rot?: number; s?: number; y?: number }
 /** A tree set on a cliff, over the rim or in a path moves to the nearest sound ground. */
 function settle(t: TreeSpot): TreeSpot {
   const { L } = t
   const sound = (x: number, z: number) =>
     radialT(L, x, z) < 0.94 && (L !== mountain || steepness(L, x, z, 0.5) < 0.75) && !L.paths.some((p) => distToPolyline(x, z, p.pts) < p.w + 0.35) &&
     pondDist(L, x, z) > 1.2 && distToPolyline(x, z, L.stream) > L.streamWidth + 0.4 && !L.pads?.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 0.6)
-  if (L === upper || sound(t.x, t.z)) return t
+  if (L === upper || t.y !== undefined || sound(t.x, t.z)) return t
   for (let d = 0.4; d < 5; d += 0.4)
     for (let a = 0; a < 6.28; a += 0.4) {
       const x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d
@@ -55,6 +57,7 @@ export const TREES: TreeSpot[] = [
   ...VTREES.map((t) => settle({ ...t, L: village })),
   ...DTREES.map(settle),
   ...EXP_TREES.map(settle),
+  ...FR_TREES.map(settle),
 ]
 
 export const SHRUBS: [Level, number, number, number][] = [
@@ -65,6 +68,7 @@ export const SHRUBS: [Level, number, number, number][] = [
   ...VSHRUBS.map(([x, z, s]): [Level, number, number, number] => [village, x, z, s]),
   ...DSHRUBS,
   ...EXP_SHRUBS,
+  ...FR_SHRUBS,
 ]
 
 export const GROVES: [Level, number, number, number, number][] = [
@@ -73,6 +77,7 @@ export const GROVES: [Level, number, number, number, number][] = [
   ...VGROVES.map(([x, z, r, n]): [Level, number, number, number, number] => [village, x, z, r, n]),
   ...DGROVES,
   ...EXP_GROVES,
+  ...FR_GROVES,
 ]
 
 /** where the island's people stand */
@@ -112,7 +117,7 @@ export function rockSpots() {
     if (pondDist(village, x, z) < 1.25 || !isFree(village, x, z, 0)) continue
     out.push({ L: village, x, z, s: 0.18 + r() * 0.3, sy: 0.55 + r() * 0.4 })
   }
-  out.push(...DROCKS, ...EXP_ROCKS)
+  out.push(...DROCKS, ...EXP_ROCKS, ...FR_ROCKS)
   // accent boulders near the rim and random scatter
   for (const L of LEVELS) {
     let n = 0

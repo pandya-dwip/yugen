@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
-import { CHARACTER_IDS, CHARACTER_ISLAND, CHARACTER_LABEL, explore, getSnapshot, MODE_LABEL, setCharacter, setGuide, setMode, subscribe, type CamMode } from '../explore/store'
+import { CHARACTER_IDS, CHARACTER_ISLAND, CHARACTER_LABEL, explore, getSnapshot, MODE_LABEL, setCharacter, setGuide, setMode, subscribe, travelTo, type CamMode } from '../explore/store'
+import { TRAVEL } from '../scene/world'
 
 const ICON: Record<CamMode, string> = {
   first: 'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
@@ -72,6 +73,19 @@ export function ExploreUI() {
               >
                 <span className="char-name">{CHARACTER_LABEL[id]}</span>
                 <span className="char-island">{CHARACTER_ISLAND[id]}</span>
+              </button>
+            ))}
+            <span className="char-travel">Travel to</span>
+            {TRAVEL.map((t, i) => (
+              <button
+                key={t.name}
+                onClick={(e) => {
+                  travelTo(i)
+                  setCharOpen(false)
+                  e.currentTarget.blur()
+                }}
+              >
+                <span className="char-name">{t.name}</span>
               </button>
             ))}
           </div>

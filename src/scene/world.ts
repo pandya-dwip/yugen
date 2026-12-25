@@ -24,7 +24,7 @@ export interface Veg {
 export interface Basin { pond: { x: number; z: number; r: number }; stream: V2[]; streamWidth: number; seed: number; y: number; depth: number; /** the runnel's end pours over an edge */ lip?: boolean }
 
 export interface Level {
-  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain'
+  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain' | 'grandVillage' | 'hollow'
   cx: number
   cz: number
   topY: number
@@ -438,13 +438,86 @@ export const MOUNTAIN_FALLS = (() => {
   ]
 }
 
-/** World free-camera bounds shared by App.tsx and Explorer.tsx. */
-export const WORLD_BOUNDS = {
-  min: [-92, -65, -92] as [number, number, number],
-  max: [90, 95, 68] as [number, number, number],
+// ======================= The Grand Village (south-west) & The Hollow Mountain City (north-east) =======================
+/** a frame turned so local u runs along `dir` and v 90° to its left; `yaw` is the matching Kit yaw (local x = u, z = v) */
+const turned = (c: V2, dir: V2) => {
+  const l = Math.hypot(dir[0], dir[1]), U: V2 = [dir[0] / l, dir[1] / l]
+  return { f: (u: number, v: number): V2 => [c[0] + u * U[0] - v * U[1], c[1] + u * U[1] + v * U[0]], yaw: Math.atan2(-U[1], U[0]), ang: Math.atan2(U[1], U[0]) }
+}
+/** where the rope bridge leaves the scenic sanctuary's clear west rim for the Grand Village, which lies straight out from it */
+const GV_A = rimPoint(sanctuary, 3.0, 1.3)
+const GV_C: V2 = [sanctuary.cx + Math.cos(3.0) * 50, sanctuary.cz + Math.sin(3.0) * 50]
+/** Grand Village frame: u runs east along the main avenue toward the bridge, v across it */
+export const GV = turned(GV_C, [GV_A[0] - GV_C[0], GV_A[1] - GV_C[1]])
+export const gvl = GV.f
+export const grandVillage = level({
+  name: 'grandVillage', cx: GV_C[0], cz: GV_C[1], topY: -2.4, depth: 15, seed: 151, span: 30,
+  radius: (a) => superR(a - GV.ang, 27, 23, 4) * (1 + 0.012 * Math.sin(3 * a + 0.4) + 0.008 * Math.sin(5 * a + 1.3) + 0.004 * Math.sin(11 * a)),
+  pond: { x: gvl(-6.4, 5.6)[0], z: gvl(-6.4, 5.6)[1], r: 2.2 },
+  stream: [],
+  streamWidth: 0.3,
+  veg: veg(26000, 380, 2800, 170, { hue: 0.012, vines: 210, tint: [1.0, 1.03, 0.95], bamboo: [0.72, 0.35], palette: ['#ffd1dc', '#fff6e8', '#f6a8c0', '#ffe08a', '#c9b6ff'] }),
+})
+{
+  const pool = (p: V2, r: number, seed: number): Basin => ({ pond: { x: p[0], z: p[1], r }, stream: [p, [p[0] + 0.25, p[1] + 0.2]], streamWidth: 0.25, seed, y: -0.12, depth: 0.55 })
+  grandVillage.basins = [pool(gvl(6.4, -5.6), 2.0, 3), pool(gvl(0, 18.6), 1.5, 5), pool(gvl(-21.2, -7.8), 1.3, 7)]
 }
 
-LEVELS.push(greatTree, mountain)
+/** where the arched sky bridge leaves the residential village (a clear stretch of its north-east rim) for the Hollow Mountain */
+const HM_A = rimPoint(village, -0.54, 1.2)
+const HM_C: V2 = [village.cx + Math.cos(-0.54) * 51, village.cz + Math.sin(-0.54) * 51]
+/** Hollow Mountain frame: local +z faces the mountain's open front (toward the village bridge), x across it */
+export const HM = (() => {
+  const dx = HM_A[0] - HM_C[0], dz = HM_A[1] - HM_C[1], l = Math.hypot(dx, dz), yaw = Math.atan2(dx / l, dz / l), c = Math.cos(yaw), s = Math.sin(yaw)
+  return { yaw, f: (x: number, z: number): V2 => [HM_C[0] + x * c + z * s, HM_C[1] - x * s + z * c] }
+})()
+export const hml = HM.f
+/**
+ * The mountain city, in its own frame (y from the park floor): an inverted cone, narrow at the foot and widening
+ * upward, hollowed by stepped C-shaped terraces open to the front. Terrace t (1–4) runs from r = R0 + (t−1)·W to
+ * R0 + t·W (the crown to the cone) at height t·H; |ψ| < gap is the open front, |ψ| < slot the gate passage.
+ */
+export const HOLLOW = { R0: 8.5, W: 5, H: 4.6, gap: 0.55, slot: 0.2, base: 12, flare: 1.0, lintel: 3.6, floor: 0.3 }
+export const hollowOuter = (y: number) => HOLLOW.base + HOLLOW.flare * y
+export const hollow = level({
+  name: 'hollow', cx: HM_C[0], cz: HM_C[1], topY: -0.8, depth: 18, seed: 167, span: 25,
+  radius: (a) => 22 + 0.9 * Math.sin(2 * a + 1.1) + 0.6 * Math.sin(3 * a + 0.3) + 0.3 * Math.sin(5 * a + 2.0) + 0.1 * Math.sin(9 * a),
+  pond: { x: HM_C[0], z: HM_C[1], r: 1.8 }, // the park fountain's pool
+  stream: [],
+  streamWidth: 0.3,
+  pads: [{ x: HM_C[0], z: HM_C[1], r: 12.5, y: HOLLOW.floor, ease: 3 }],
+  veg: veg(17000, 240, 2200, 260, { hue: 0.022, vines: 260, tint: [0.93, 1.05, 0.92], bamboo: [0.9, 0.5], palette: ['#f8c0d2', '#fffaf2', '#ffd876', '#b8e0ff', '#e99ab4'] }),
+})
+hollow.basins = [
+  // the pool under the little fall from the first terrace, at the back of the park
+  { pond: { x: hml(0, -7.75)[0], z: hml(0, -7.75)[1], r: 0.95 }, stream: [hml(0, -7.75), hml(0.3, -7.3)], streamWidth: 0.2, seed: 3, y: 0.12, depth: 0.42 },
+  { pond: { x: hml(9.6, -11.8)[0], z: hml(9.6, -11.8)[1], r: 1.6 }, stream: [hml(9.6, -11.8), hml(9.9, -11.4)], streamWidth: 0.25, seed: 5, y: -0.12, depth: 0.55 },
+]
+/** water features: the first-terrace spring falling into the park, and the fountain's four spouts */
+export const HOLLOW_FALLS = (() => {
+  const P = hollow.topY + HOLLOW.floor
+  const dirOf = (a: V2, b: V2): V2 => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return [dx / l, dz / l] }
+  const s = hml(0, -8.45)
+  const out = [{ start: [s[0], P + HOLLOW.H - 0.04, s[1]] as [number, number, number], dir: dirOf(s, hml(0, -7)), speed: 0.55, time: Math.sqrt((2 * (HOLLOW.H - 0.16)) / 9.8), w0: 0.5, w1: 0.8, land: hml(0, -7.9) }]
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) * (Math.PI / 2), p = hml(0.3 * Math.cos(a), 0.3 * Math.sin(a))
+    out.push({ start: [p[0], P + 1.15, p[1]], dir: dirOf(hml(0, 0), p), speed: 0.75, time: Math.sqrt((2 * 1.55) / 9.8), w0: 0.12, w1: 0.22, land: p })
+  }
+  return out
+})()
+/** named travel spots for the island picker */
+export const TRAVEL = [
+  { name: 'The Grand Village', x: gvl(18.5, 0)[0], z: gvl(18.5, 0)[1], yaw: Math.atan2(gvl(10, 0)[0] - gvl(18.5, 0)[0], gvl(10, 0)[1] - gvl(18.5, 0)[1]) },
+  { name: 'The Hollow Mountain', x: hml(0, 19)[0], z: hml(0, 19)[1], yaw: Math.atan2(hml(0, 10)[0] - hml(0, 19)[0], hml(0, 10)[1] - hml(0, 19)[1]) },
+]
+
+/** World free-camera bounds shared by App.tsx and Explorer.tsx. */
+export const WORLD_BOUNDS = {
+  min: [-108, -65, -92] as [number, number, number],
+  max: [100, 95, 92] as [number, number, number],
+}
+
+LEVELS.push(greatTree, mountain, grandVillage, hollow)
 
 export const LINKS = {
   /** rope suspension bridge: the sanctuary's west lawn to the mansion approach */
@@ -465,6 +538,10 @@ export const LINKS = {
   mountain: link(mansion, rimPoint(mansion, -1.84, 1.3), mountain),
   /** long arched sky bridge: the dojo's west rim to The Great Mountain River Village */
   mountainDojo: link(dojo, rimPoint(dojo, -2.74, 1.3), mountain),
+  /** long rope bridge over the clouds: the scenic sanctuary's west rim to the Grand Village's main avenue */
+  grandVillage: link(sanctuary, GV_A, grandVillage),
+  /** vermilion sky bridge: the village's north-east rim to the Hollow Mountain's open front */
+  hollow: link(village, HM_A, hollow),
 }
 const L_ = LINKS
 const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
@@ -546,6 +623,41 @@ const toLocal = (L: Level, p: V2): V2 => [p[0] - L.cx, p[1] - L.cz]
     { pts: [mnl(5.4, 8.2), mnl(10.4, 7.6)], w: 0.62 },
     { pts: [mnl(-5.2, 13.4), mnl(2.2, 12.8)], w: 0.6 },
     { pts: [mnl(8.4, 13.8), mnl(11.6, 11.4)], w: 0.6 },
+  )
+}
+
+{
+  // ---- Grand Village: a planned grid — main avenue to the bridge, a cross avenue, a ring of streets and lanes
+  const g = gvl, G = grandVillage
+  const into = (L: Level, p: V2, d: number): V2 => { const dx = L.cx - p[0], dz = L.cz - p[1], l = Math.hypot(dx, dz); return [p[0] + (dx / l) * d, p[1] + (dz / l) * d] }
+  sanctuary.paths.push({ pts: [L_.grandVillage.a, into(sanctuary, L_.grandVillage.a, 3.2)], w: 0.6, earth: true })
+  village.paths.push({ pts: [L_.hollow.a, into(village, L_.hollow.a, 3.0)], w: 0.65, earth: true })
+  G.paths.push(
+    { pts: [g(-21, 0), L_.grandVillage.b], w: 3.0, earth: true },
+    { pts: [g(0, -15.6), g(0, 15.6)], w: 2.8, earth: true },
+    { pts: [g(-20.5, 10.5), g(20.5, 10.5)], w: 2.0, earth: true },
+    { pts: [g(-20.5, -10.5), g(20.5, -10.5)], w: 2.0, earth: true },
+    { pts: [g(12.5, -17.2), g(12.5, 17.2)], w: 1.9, earth: true },
+    { pts: [g(-12.5, -17.2), g(-12.5, 17.2)], w: 1.9, earth: true },
+    // garden walks of flagstones: round the two quarter-parks, to the north pond, the south lookout and the west shrine pool
+    { pts: [g(-1.6, 3.0), g(-3.8, 2.7), g(-6.4, 2.6), g(-9.2, 3.3), g(-10.4, 5.6), g(-9.6, 8.0), g(-6.4, 8.9), g(-3.4, 8.4), g(-1.6, 7.4)], w: 0.7 },
+    { pts: [g(1.6, -3.0), g(3.8, -2.7), g(6.4, -2.7), g(9.2, -3.3), g(10.4, -5.6), g(9.6, -8.0), g(6.4, -8.9), g(3.4, -8.4), g(1.6, -7.4)], w: 0.7 },
+    { pts: [g(0, 15.4), g(-1.4, 16.6), g(-1.9, 18.6), g(-0.8, 20.2), g(1.0, 20.2), g(1.9, 18.6), g(1.4, 16.6), g(0, 15.4)], w: 0.7 },
+    { pts: [g(0, -15.4), g(0, -17.6)], w: 1.2 },
+    { pts: [g(-20.0, -1.6), g(-20.6, -4.8), g(-21.0, -6.1)], w: 0.7 },
+  )
+  // ---- Hollow Mountain: approach and gate passage, the park's loop round the fountain and its spokes, a ring round the foot
+  const h = hml, H = hollow, ring = (r: number, a0: number, a1: number, n: number): V2[] => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return h(r * Math.sin(a), r * Math.cos(a)) })
+  H.paths.push(
+    { pts: [L_.hollow.b, h(0, 16.4)], w: 1.5, earth: true },
+    { pts: [h(0, 16.4), h(0, 8.0), h(0, 4.6)], w: 2.2 },
+    { pts: ring(4.2, 0, Math.PI * 2, 24), w: 0.9 },
+    { pts: [h(-4.1, 1.0), h(-5.6, 1.3), h(-6.9, 1.5)], w: 0.8 },
+    { pts: [h(4.1, 1.0), h(5.6, 1.3), h(6.9, 1.5)], w: 0.8 },
+    { pts: [h(0, -4.2), h(0, -6.6)], w: 0.8 },
+    { pts: ring(17.6, 0.32, Math.PI * 2 - 0.32, 30), w: 1.1, earth: true },
+    { pts: [h(0, 16.4), ...ring(17.6, 0.32, 0.32, 0)], w: 1.1, earth: true },
+    { pts: [h(0, 16.4), ...ring(17.6, -0.32, -0.32, 0)], w: 1.1, earth: true },
   )
 }
 
@@ -745,6 +857,8 @@ rise(hamlet, hl, [[-8.6, -2.6, 2.4, 0.7], [8.4, 0.6, 2.2, 0.6], [4.0, 7.6, 2.4, 
 rise(sanctuary, sl, [[-7.6, -4.8, 3.4, 1.2], [-1.2, -7.4, 2.4, 0.7], [7.0, -5.2, 2.4, 0.7], [7.6, 3.2, 2.2, 0.6], [-2.6, 7.4, 2.6, 0.7], [-10.2, 3.6, 2.6, 0.8], [2.2, 7.8, 1.8, 0.35]])
 rise(spring, spl, [[-2.4, 1.6, 2.2, 0.9], [2.2, 1.4, 1.8, 0.6], [-1.2, -2.6, 1.8, 0.5]])
 rise(greatTree, gtl, [[-15.0, -3.6, 5.0, 1.7], [14.6, -9.2, 5.4, 2.0], [5.0, -14.8, 4.4, 1.4], [15.2, 7.4, 5.2, 1.8], [-14.2, 9.4, 5.4, 1.9], [-1.0, 15.4, 4.4, 1.3], [-6.6, -14.4, 3.2, 0.8], [0.0, -3.0, 5.6, 0.35]])
+rise(grandVillage, gvl, [[-8.6, 7.4, 2.6, 0.5], [8.6, -7.4, 2.6, 0.5], [-22.0, 9.0, 3.2, 0.7], [22.0, -9.0, 3.0, 0.6], [-4.4, 20.6, 2.4, 0.5], [4.4, -20.6, 2.4, 0.5]])
+rise(hollow, hml, [[-15.6, 9.6, 3.4, 0.9], [15.8, 8.6, 3.2, 0.8], [-18.4, -6.0, 3.0, 0.7], [17.2, -3.0, 2.6, 0.6], [-6.0, -19.4, 2.6, 0.6], [8.0, -19.0, 2.4, 0.5]])
 rise(mountain, mnl, [[-19.6, 13.6, 7.0, 2.6], [-21.4, 6.0, 5.0, 2.0], [22.6, 9.6, 6.0, 2.3], [-12.2, 19.0, 4.6, 1.4], [16.8, 18.6, 5.0, 1.7], [23.2, 1.2, 5.0, 2.0]])
 
 /** Set by the builders: footprints, yards and paving that keep grass and scatter away (L unset = any level). */

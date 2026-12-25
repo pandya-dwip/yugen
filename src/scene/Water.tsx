@@ -8,7 +8,7 @@ import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { distToPolyline, greatTree, hamlet, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { distToPolyline, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -432,6 +432,10 @@ export function Water() {
       <Fall start={MOUNTAIN_FALLS.east.start} dir={MOUNTAIN_FALLS.east.dir} speed={MOUNTAIN_FALLS.east.speed} time={MOUNTAIN_FALLS.east.time} w0={MOUNTAIN_FALLS.east.w0} w1={MOUNTAIN_FALLS.east.w1} rate={4.0} />
       <Splash x={MOUNTAIN_FALLS.east.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.east.land[1]} r={1.4} />
       <Mist x={MOUNTAIN_FALLS.east.land[0]} y={waterY(mountain)} z={MOUNTAIN_FALLS.east.land[1]} count={22} spread={1.4} />
+      {/* Hollow Mountain: the first-terrace spring falling into the park, and the fountain's four spouts */}
+      {HOLLOW_FALLS.map((f, i) => <Fall key={'hf' + i} start={f.start} dir={f.dir} speed={f.speed} time={f.time} w0={f.w0} w1={f.w1} rate={i ? 3.6 : 4} />)}
+      <Splash x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} r={0.7} />
+      <Mist x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} count={18} spread={0.8} />
       <Mist x={mountain.stream[mountain.stream.length - 1][0]} y={waterY(mountain) - 18} z={mountain.stream[mountain.stream.length - 1][1]} count={28} spread={3.2} />
     </group>
   )

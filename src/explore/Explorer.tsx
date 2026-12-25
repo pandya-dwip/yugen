@@ -20,7 +20,7 @@ import {
   updateNpcRim,
   type NpcRig,
 } from './npcs'
-import { LEVELS, WORLD_BOUNDS } from '../scene/world'
+import { LEVELS, TRAVEL, WORLD_BOUNDS } from '../scene/world'
 import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
 import { cycleCharacter, cycleMode, explore, player, setLocked, type CamMode, type CharacterId } from './store'
 
@@ -221,6 +221,16 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       st.safe.x = h.x
       st.safe.z = h.z
       st.pivot.set(h.x, h.y + 1.5, h.z)
+      st.camDist = Math.min(st.camDist, 4.6)
+      st.trans = 1
+    }
+    if (explore.req.travel >= 0) {
+      const s = TRAVEL[explore.req.travel], y = surfaceAt(s.x, s.z, 50).h
+      explore.req.travel = -1
+      Object.assign(st, { x: s.x, z: s.z, y, renderY: y, vx: 0, vz: 0, vy: 0, grounded: true, ground: surfaceAt(s.x, s.z, y + 0.6), yaw: s.yaw, prevYaw: s.yaw, camYaw: s.yaw, airT: 0 })
+      st.safe.x = s.x
+      st.safe.z = s.z
+      st.pivot.set(s.x, y + 1.5, s.z)
       st.camDist = Math.min(st.camDist, 4.6)
       st.trans = 1
     }

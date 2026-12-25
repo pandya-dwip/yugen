@@ -55,7 +55,7 @@ export const explore = {
   guide: true,
   locked: false,
   /** one-shot requests from the UI, consumed by the controller */
-  req: { respawn: false, resetCam: false, zoom: 0, goHome: false },
+  req: { respawn: false, resetCam: false, zoom: 0, goHome: false, travel: -1 },
 }
 
 const subs = new Set<() => void>()
@@ -78,6 +78,11 @@ export function setCharacter(c: CharacterId) {
   explore.character = c
   explore.req.goHome = true
   notify()
+}
+/** walk in at one of the named island spots (world.ts TRAVEL); the free camera hands over to third person */
+export function travelTo(i: number) {
+  explore.req.travel = i
+  if (explore.mode === 'free') setMode('third')
 }
 export const cycleCharacter = () => setCharacter(CHARACTER_IDS[(CHARACTER_IDS.indexOf(explore.character) + 1) % CHARACTER_IDS.length])
 export function setGuide(v: boolean) {

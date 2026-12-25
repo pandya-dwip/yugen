@@ -18,6 +18,7 @@ import {
 import { azumaya, cottage, hangLantern, paved, roofOver, shachi, shoji, site, stepStone } from './districts'
 import { andon, barrels, bucket, eachWall, footing, hedge, layPaths, leafBall, once, polyRoof, potted, railing, strut, timberWalls } from './carpentry'
 import type { TreeKind } from './placements'
+import { frontierBuilds } from './frontier'
 
 type Mat = THREE.Material
 
@@ -811,7 +812,7 @@ const out = (k: Kit, L: Level) => ({
   L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds,
 })
 let cached: ReturnType<typeof out>[] | undefined
-export const expansionBuilds = () => (cached ??= [out(greatTreeBuild(), greatTree), out(mountainBuild(), mountain)])
+export const expansionBuilds = () => (cached ??= [out(greatTreeBuild(), greatTree), out(mountainBuild(), mountain), ...frontierBuilds()])
 export const expansionOf = (L: Level) => expansionBuilds().find((b) => b.L === L)
 
 for (const L of [greatTree, mountain]) groundBlocks.push({ L, fn: (x, z) => expansionOf(L)!.clear.some((b) => inBox(b, x, z)) })
