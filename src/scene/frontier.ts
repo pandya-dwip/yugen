@@ -7,7 +7,8 @@
 //      its foot into the park; stairs climb from the park to the gate plaza and from terrace to terrace.
 import * as THREE from 'three'
 import { mergeGeometries } from '../lib/geometry'
-import { fbm2, rng } from '../lib/noise'
+import { fbm2, fbm3, noise3, rng, smoothstep } from '../lib/noise'
+import { patchRock } from '../lib/rockShader'
 import { mats } from './materials'
 import { grandVillage, groundBlocks, GV, gvl, hml, HM, hollow, HOLLOW, hollowOuter, type Level, type V2 } from './world'
 import { BOX, bench, bridge, fence, gate, inBox, kasuga, Kit, okiDoro, tsukubai, well } from './village'
@@ -40,6 +41,48 @@ function revolve(prof: P[], a0: number, a1: number, n: number, rough = 0, seed =
   return g
 }
 /** a flat (r, y) section standing in the vertical plane at angle a, seen from both sides */
+/** a lathe over explicit angles whose vertices are pushed out (along r) by dr(ψ, y); skip(i, j) leaves a quad out */
+function lathe(prof: P[], angles: number[], dr: (a: number, y: number) => number, skip?: (i: number, j: number) => boolean) {
+  const pos: number[] = [], idx: number[] = [], m = prof.length
+  for (const a of angles) for (const [r, y] of prof) { const R = r + dr(a, y); pos.push(R * Math.sin(a), y, R * Math.cos(a)) }
+  for (let i = 0; i < angles.length - 1; i++) for (let j = 0; j < m - 1; j++) {
+    if (skip?.(i, j)) continue
+    const a = i * m + j, b = a + 1, c = a + m, d = c + 1
+    idx.push(a, c, b, b, c, d)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  return g
+}
+const steps = (a0: number, a1: number, n: number) => Array.from({ length: n + 1 }, (_, i) => a0 + ((a1 - a0) * i) / n)
+/** the island bodies' cliff rock, so the mountain reads as part of the same stone: vertex-coloured strata under the rock shader */
+let rockMat: THREE.Material | undefined
+const ROCK_BEDS = ['#8f8378', '#a89a86', '#776d66', '#b0a088', '#857a70', '#96806a'].map((h) => new THREE.Color(h))
+const MOSS = new THREE.Color('#56702f'), GRASS = new THREE.Color('#6d8236'), DEEP = new THREE.Color('#5a6070')
+/** add a local-frame piece of mountain to the kit as coloured rock */
+function rockSkin(k: Kit, g: THREE.BufferGeometry, green = true) {
+  rockMat ??= patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'radial', center: [hollow.cx, hollow.cz], disp: 0.18, scale: 0.32, moss: 0.55 })
+  const n = new THREE.BufferGeometry().setAttribute('position', (g.index ? g.toNonIndexed() : g).attributes.position.clone()).applyMatrix4(k.F)
+  n.computeVertexNormals()
+  const p = n.attributes.position, nr = n.attributes.normal, cols = new Float32Array(p.count * 3), c = new THREE.Color(), m = ROCK_BEDS.length
+  for (let i = 0; i < p.count; i += 3) {
+    const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3
+    const ny = (nr.getY(i) + nr.getY(i + 1) + nr.getY(i + 2)) / 3
+    const s = y * 0.85 + (x + z) * 0.05 + noise3(x * 0.35, y * 0.5, z * 0.35) * 1.7, b = Math.floor(s)
+    c.copy(ROCK_BEDS[((b % m) + m) % m]).lerp(ROCK_BEDS[(((b + 1) % m) + m) % m], smoothstep(0.72, 1, s - b))
+    const wet = noise3(x * 0.5 + 9, y * 0.12, z * 0.5) // damp streaks run down the face
+    if (wet > 0.6) c.multiplyScalar(1 - (wet - 0.6) * 1.1)
+    if (green && ny > 0.4) c.lerp(noise3(x * 0.6, 3, z * 0.6) > 0.45 ? GRASS : MOSS, Math.min(0.8, (ny - 0.4) * 2.2)) // grass on the ledges
+    else c.lerp(MOSS, Math.max(0, noise3(x * 0.7, y * 0.7, z * 0.7) - 0.55) * 1.3)
+    if (ny < -0.3) c.lerp(DEEP, (-ny - 0.3) * 0.45)
+    c.multiplyScalar(0.92 + noise3(x * 2.1, y * 2.1, z * 2.1) * 0.22)
+    for (let f = 0; f < 3; f++) c.toArray(cols, (i + f) * 3)
+  }
+  n.setAttribute('color', new THREE.BufferAttribute(cols, 3))
+  if (!k.parts.has(rockMat)) k.parts.set(rockMat, [])
+  k.parts.get(rockMat)!.push(n)
+}
 function cap(poly: P[], a: number) {
   const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([r, y]) => new THREE.Vector2(r, y))))
   const p = g.attributes.position, s = Math.sin(a), c = Math.cos(a)
@@ -272,25 +315,44 @@ function hollowBuild() {
   const C0 = gap, C1 = TAU - gap
 
   // ---------- the rock: an inverted cone hollowed into stepped C-shaped terraces ----------
-  const cone = (y0: number, y1: number, n: number): P[] => Array.from({ length: n + 1 }, (_, i) => { const y = y0 + ((y1 - y0) * i) / n; return [hollowOuter(y), y] })
   const wall = (r: number, yTop: number, yBot: number, n: number): P[] => Array.from({ length: n + 1 }, (_, i) => [r, yTop + ((yBot - yTop) * i) / n])
-  k.add(M.stoneMoss, revolve(cone(B, hh(4), 16), C0, C1, 84, 0.55, 3), 0, 0, 0)
+  // the skin: one rugged lathe all the way round (the front closed over the stairs), broken only by the gate passage.
+  // Buttresses and gullies wander round it and every ~2.3 m a stratum steps in, leaving a grassy ledge.
+  const crag = (a: number, y: number) => {
+    const ca = Math.cos(a) * 3.2, sa = Math.sin(a) * 3.2, n = fbm3(ca, y * 0.16, sa), g = fbm3(ca * 2.6, y * 0.05, sa * 2.6, 3)
+    const band = (y + n * 2.8 + g * 1.4) / 2.6, bi = Math.floor(band)
+    const ledge = smoothstep(0.5, 1, band - bi) * Math.min(1, Math.max(0, 0.25 + fbm3(ca * 1.7, bi * 1.3, sa * 1.7) * 1.8)) // strata come and go
+    const off = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))
+    const fade = smoothstep(0.4, 4, y) * (1 - smoothstep(hh(4) - 2.2, hh(4), y)) * (1 - (1 - smoothstep(slot, slot + 0.14, off)) * (1 - smoothstep(lintel, lintel + 1.4, y)))
+    return fade * Math.max(0, 0.55 + 0.9 * n + 1.6 * Math.max(0, g - 0.2) + 1.0 * ledge)
+  }
+  const nLow = 8, nHigh = 40, nSlot = 4
+  const skinProf: P[] = [...steps(B, lintel, nLow), ...steps(lintel, hh(4), nHigh).slice(1)].map((y) => [hollowOuter(y), y])
+  rockSkin(k, lathe(skinProf, [...steps(-slot, slot, nSlot), ...steps(slot, TAU - slot, 180).slice(1)], crag, (i, j) => i < nSlot && j < nLow))
+  // inside the closed front: the skin's inner face, thin at the plaza and thickening to a rim at the crown
+  const rin = (y: number) => hollowOuter(y) - (0.8 * (y - H)) / (hh(4) - H)
+  const pit = (a: number, y: number) => -Math.sin((Math.PI * (y - H)) / (hh(4) - H)) * Math.cos((Math.PI * a) / (2 * gap)) * Math.max(0, 0.2 + fbm3(Math.cos(a) * 9, y * 0.35, Math.sin(a) * 9) * 0.9)
+  rockSkin(k, lathe(steps(hh(4), H, 22).map((y) => [rin(y), y]), steps(-gap, gap, 36), pit), false)
+  rockSkin(k, lathe([[top, hh(4)], [rin(hh(4)), hh(4)]], steps(-gap, gap, 36), () => 0))
+  // the terrace back walls, scarred into the rock
+  const scar = (seed: number) => (a: number, y: number) => {
+    const e = smoothstep(C0, C0 + 0.12, a) * smoothstep(C1, C1 - 0.12, a), t = Math.sin(Math.PI * Math.min(1, Math.max(0, (y - Math.floor(y / H) * H) / H)))
+    return e * Math.max(0, fbm3(Math.cos(a) * 4 + seed, y * 0.3, Math.sin(a) * 4) * 0.7 + 0.15) * (y < 0.05 ? 0 : t)
+  }
   for (let n = 0; n < 4; n++) {
-    k.add(M.stone, revolve(wall(rr(n), hh(n + 1), n === 0 ? B : hh(n), 5), C0, C1, 84, 0.2, 7 + n), 0, 0, 0)
+    rockSkin(k, lathe(wall(rr(n), hh(n + 1), n === 0 ? B : hh(n), 8), steps(C0, C1, 150), scar(n * 5)))
     k.add(n === 3 ? M.stoneMoss : M.paving, revolve([[n === 3 ? top : rr(n + 1), hh(n + 1)], [rr(n), hh(n + 1)]], C0, C1, 84), 0, 0, 0)
   }
   // the front plug under the gate plaza, with the gate passage through it
   for (const [p0, p1] of [[slot, gap], [-gap, -slot]]) {
-    k.add(M.stoneMoss, revolve(cone(B, H, 5), p0, p1, 6, 0.55, 3), 0, 0, 0)
     k.add(M.paving, revolve([[plazaR, H], [R0, H]], p0, p1, 6), 0, 0, 0)
-    k.add(M.stone, revolve(wall(R0, H, B, 5), p0, p1, 6, 0.2, 7), 0, 0, 0)
+    rockSkin(k, revolve(wall(R0, H, B, 5), p0, p1, 6, 0.2, 7))
   }
-  k.add(M.stoneMoss, revolve(cone(lintel, H, 2), -slot, slot, 6), 0, 0, 0)
   k.add(M.paving, revolve([[plazaR, H], [R0, H]], -slot, slot, 6), 0, 0, 0)
-  k.add(M.stone, revolve([[R0, H], [R0, lintel], [hollowOuter(lintel), lintel]], -slot, slot, 6), 0, 0, 0)
+  rockSkin(k, revolve([[R0, H], [R0, lintel], [hollowOuter(lintel), lintel]], -slot, slot, 6))
   const section: P[] = [[R0, B], [hollowOuter(B), B], [top, hh(4)], [rr(3), hh(4)], [rr(3), hh(3)], [rr(2), hh(3)], [rr(2), hh(2)], [rr(1), hh(2)], [rr(1), hh(1)], [R0, hh(1)]]
-  for (const a of [gap, -gap]) k.add(M.stone, cap(section, a), 0, 0, 0)
-  for (const a of [slot, -slot]) k.add(M.stone, cap([[R0, B], [hollowOuter(B), B], [hollowOuter(lintel), lintel], [R0, lintel]], a), 0, 0, 0)
+  for (const a of [gap, -gap]) rockSkin(k, cap(section, a))
+  for (const a of [slot, -slot]) rockSkin(k, cap([[R0, B], [hollowOuter(B), B], [hollowOuter(lintel), lintel], [R0, lintel]], a))
 
   // ---------- walkable floors: the terraces and the gate plaza (one test in polar form) ----------
   k.surfs.push({ kind: 'stone', test: (x, z) => {
