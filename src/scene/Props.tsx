@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, rockGeometry, taperedTube } from '../lib/geometry'
 import { addWind, windTime } from '../lib/wind'
-import { heightAt, lower, STAIRS, stairAt, upper, type Level } from './world'
+import { heightAt, lower, STAIR_RAIL, STAIRS, stairAt, upper, type Level } from './world'
 import { casts, geo, mats } from './materials'
 import { SAKURA_POS } from './Sakura'
 import { env } from '../env/environment'
@@ -158,14 +158,17 @@ function stairParts() {
     const steps: THREE.Matrix4[] = [], ropePts: THREE.Vector3[] = [], posts: P3[] = []
     for (let i = 0; i < STAIRS.steps; i++) {
       const { a, r: rr, y } = stairAt(i / (STAIRS.steps - 1))
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, (i % 3) * 0.02)),
-        new THREE.Vector3(1.5, 0.18, 0.55),
-      )
-      steps.push(m)
+      // two slabs per step: one set into the cliff, one out to the rope rail
+      for (const [o, w] of [[0.12, 1.9], [1.0, 1.75]] as const) {
+        const ro = rr + o
+        steps.push(new THREE.Matrix4().compose(
+          new THREE.Vector3(Math.cos(a) * ro, y - (o > 0.5 ? 0.015 : 0), Math.sin(a) * ro),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a + (o > 0.5 ? 0.04 : -0.03) * ((i % 3) - 1), (i % 3) * 0.02)),
+          new THREE.Vector3(w, 0.18, 0.55),
+        ))
+      }
       if (i % 4 === 0 || i === STAIRS.steps - 1) {
-        const ro = rr + 0.68
+        const ro = rr + STAIR_RAIL
         posts.push([Math.cos(a) * ro, y + 0.45, Math.sin(a) * ro])
         ropePts.push(new THREE.Vector3(Math.cos(a) * ro, y + 0.78, Math.sin(a) * ro))
       }

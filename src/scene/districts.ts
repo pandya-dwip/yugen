@@ -7,7 +7,7 @@ import { taperedTube } from '../lib/geometry'
 import { rng, smoothstep } from '../lib/noise'
 import { mats } from './materials'
 import { dl, dojo, groundBlocks, hamlet, heightAt, hl, LINKS, mansion, ml, sanctuary, sl, spl, spring, type Level, type Link, type V2 } from './world'
-import { BOX, CONE, CYL, CYL6, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, laundry, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
+import { BOX, CONE, CYL, CYL6, STAIR_LOG, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, laundry, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
 import { andon, bucket, eachWall, footing, layPaths, leafBall, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
 import type { TreeKind } from './placements'
 
@@ -737,7 +737,7 @@ function sanctuaryBuild() {
   bench(k, -5.6, -2.6, 0.5, 1.2)
   // a terrace cantilevered over the clouds on the west rim
   {
-    const x0 = -10.0, x1 = -13.7, hw = 1.4, zc = -0.3
+    const x0 = -10.0, x1 = -13.7, hw = 1.4, zc = -0.8 // (clear of the Grand Village bridge beside it)
     let y = -Infinity
     for (let x = x0; x > -11.3; x -= 0.2) for (const z of [zc - hw, zc, zc + hw]) y = Math.max(y, k.gy(x, z))
     y += 0.1
@@ -805,8 +805,9 @@ function springBuild() {
 // ---------- 5. the bridges between islands ----------
 type SpanKind = 'rope' | 'stone' | 'walk' | 'arch' | 'steps'
 export interface Span { kind: SpanKind; a: V2; b: V2; ya: number; yb: number; hw: number; bow: number; La: Level; Lb: Level }
+/** every span is at least the standard 1.6 m clear between its rails (rails stand at ±hw; the stone kind's further out) */
 const mkSpan = (kind: SpanKind, l: Link, hw: number, bow: number): Span => ({
-  kind, a: l.a, b: l.b, La: l.La, Lb: l.Lb, hw, bow, ya: heightAt(l.La, ...l.a) + 0.08, yb: heightAt(l.Lb, ...l.b) + 0.08,
+  kind, a: l.a, b: l.b, La: l.La, Lb: l.Lb, hw: Math.max(hw, kind === 'stone' ? 0.85 : 0.9), bow, ya: heightAt(l.La, ...l.a) + 0.08, yb: heightAt(l.Lb, ...l.b) + 0.08,
 })
 /** deck height at t∈[0,1]: rope and arch bridges run straight with a sag/arch; walkways and stairs keep level landings */
 export const spanY = (s: Span, t: number) => {
@@ -830,6 +831,7 @@ export const SPANS: Span[] = [
 ]
 function span(k: Kit, s: Span) {
   const M = mats(), dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], len = Math.hypot(dx, dz), hw = s.hw
+  if (import.meta.env.DEV) STAIR_LOG.push({ kind: 'span:' + s.kind, a: [s.a[0], spanY(s, 0), s.a[1]], b: [s.b[0], spanY(s, 1), s.b[1]], hw })
   k.at((s.a[0] + s.b[0]) / 2, 0, (s.a[1] + s.b[1]) / 2, -Math.atan2(dz, dx)) // local x: a → b, z across
   const X = (t: number) => t * len - len / 2, Y = (t: number) => spanY(s, t)
   const slope = (t: number) => Math.atan2(Y(Math.min(1, t + 0.01)) - Y(Math.max(0, t - 0.01)), (Math.min(1, t + 0.01) - Math.max(0, t - 0.01)) * len)

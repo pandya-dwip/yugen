@@ -191,6 +191,8 @@ const lowerEdge: V2 = [LOWER_CX + Math.cos(TRICKLE_ANGLE) * lowerRadius(TRICKLE_
 
 // Stone stairs descending along the cliff from the torii to the lower garden.
 export const STAIRS = { a0: 0.24, a1: 0.98, steps: 30 }
+/** the cliff stairs' rope rail stands this far out from the step centre line (steps run from the cliff to just inside it) */
+export const STAIR_RAIL = 1.55
 
 export const lower: Level = {
   name: 'lower',
@@ -969,6 +971,9 @@ export function stairAt(t: number) {
   const top = (stairTop ??= heightAt(upper, Math.cos(STAIRS.a0) * 10.5, Math.sin(STAIRS.a0) * 10.5))
   const drop = top - lower.topY - 0.05
   const a = STAIRS.a0 + (STAIRS.a1 - STAIRS.a0) * t
-  const d = t * drop + 0.2
-  return { a, r: wallRadius(upper, a, d) + 0.35, y: top - t * drop - 0.08 }
+  const d = t * drop + 0.2, y = top - t * drop - 0.08
+  // keep clear of the wall where it bulges at the walker's feet (the rim height varies round the island)
+  const R = upper.radius(a), rim = heightAt(upper, upper.cx + Math.cos(a) * R, upper.cz + Math.sin(a) * R) - 0.22
+  const foot = wallRadius(upper, a, Math.max(0.05, Math.min(upper.depth, rim - y)))
+  return { a, r: Math.max(wallRadius(upper, a, d), foot) + 0.35, y }
 }

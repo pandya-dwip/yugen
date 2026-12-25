@@ -399,7 +399,7 @@ function battleBuild() {
     for (const [x, z] of [[PX0 - 1.1, PZ0 - 1.1], [PX0 - 1.1, PZ1 + 1.1], [PX1 + 1.1, PZ0 - 1.1], [PX1 + 1.1, PZ1 + 1.1]]) kasuga(k, x, z, 1.1)
   }
   // viewing galleries along the north and south walls: raised, roofed, railed, with a stair at the gate end
-  for (const [zf, zb] of [[15.75, 17.95], [-4.75, -2.55 - 2.2]] as const) {
+  for (const [zf, zb] of [[15.75, 17.95], [-4.75, -4.75 - 2.2]] as const) {
     const s = Math.sign(zb - zf), x0 = -29.6, x1 = -13.4, len = x1 - x0, xc = (x0 + x1) / 2, zc = (zf + zb) / 2, dep = Math.abs(zb - zf), F = fg + 1.6
     for (let i = 0, n = Math.round(len / 0.32); i < n; i++) k.box(M.woodWarm, x0 + ((i + 0.5) * len) / n, F - 0.1, zc, len / n - 0.015, 0.1, dep)
     for (let i = 0; i <= 7; i++) for (const z of [zf + s * 0.12, zb - s * 0.12]) {
@@ -412,21 +412,21 @@ function battleBuild() {
     k.push(xc, F + 2.3, zc)
     gableRoof(k, M.roof, 0, 0, 0, len + 0.5, dep + 0.9, 0.85, 0.5, 0.4)
     k.pop()
-    railing(k, x0 + 0.2, zf, x1 - 1.7, zf, F, 0.85, M.lacquer, true)
+    railing(k, x0 + 0.2, zf, x1 - 2.05, zf, F, 0.85, M.lacquer, true)
     for (let i = 0; i < 5; i++) hangLantern(k, x0 + 1.6 + i * 3.2, F + 1.6, zf + s * 0.1)
     for (let i = 0; i < 8; i++) k.box(i % 2 ? M.clothRed : M.cloth, x0 + 1.0 + i * 1.9, F, zc + s * 0.3, 0.6, 0.08, 0.6) // cushions
     k.flat('platform', xc, zc, len / 2, dep / 2, F)
     k.solidBox(xc, zc, len / 2, dep / 2, fg - 1, F - 0.2, 0, true)
     // the stair down into the courtyard
-    const xs = x1 - 0.9, zs = zf - s * 3.0
-    k.ramp('stairs', xs, 0.7, zf, F, zs, py)
-    for (let i = 0; i < 9; i++) k.box(M.woodWarm, xs, py + ((i + 1) * (F - py)) / 9 - 0.06, zs + ((i + 0.5) * (zf - zs)) / 9, 1.4, 0.06, Math.abs(zf - zs) / 9 + 0.02)
+    const xs = x1 - 1.05, zs = zf - s * 3.0, shw = 0.85
+    k.ramp('stairs', xs, shw, zf, F, zs, py)
+    for (let i = 0; i < 9; i++) k.box(M.woodWarm, xs, py + ((i + 1) * (F - py)) / 9 - 0.06, zs + ((i + 0.5) * (zf - zs)) / 9, shw * 2, 0.06, Math.abs(zf - zs) / 9 + 0.02)
     for (const e of [-1, 1]) {
-      k.add(M.woodDark, BOX, xs + e * 0.75, (F + py) / 2 + 0.1, (zf + zs) / 2, 0, 0.08, 0.3, Math.hypot(zf - zs, F - py), s * Math.atan2(F - py, Math.abs(zf - zs)))
-      k.solidSeg(xs + e * 0.8, zf, xs + e * 0.8, zs, 0.08, fg - 1, F + 1)
+      k.add(M.woodDark, BOX, xs + e * (shw + 0.05), (F + py) / 2 + 0.1, (zf + zs) / 2, 0, 0.08, 0.3, Math.hypot(zf - zs, F - py), s * Math.atan2(F - py, Math.abs(zf - zs)))
+      k.solidSeg(xs + e * (shw + 0.08), zf, xs + e * (shw + 0.08), zs, 0.08, fg - 1, F + 1)
     }
     // samurai banners in front of each gallery
-    for (let i = 0; i < 6; i++) nobori(k, x0 + 1.4 + i * 2.75, zf - s * 0.7, i % 2 ? M.clothRed : M.cloth, s > 0 ? 0 : Math.PI)
+    for (let i = 0; i < 5; i++) nobori(k, x0 + 1.4 + i * 2.75, zf - s * 0.7, i % 2 ? M.clothRed : M.cloth, s > 0 ? 0 : Math.PI) // (none in front of the stair)
   }
   // a war drum by the keep stairs and potted pines at the gate
   {

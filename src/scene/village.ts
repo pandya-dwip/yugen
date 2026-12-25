@@ -47,6 +47,9 @@ function worldUV(g: THREE.BufferGeometry, m: number) {
   }
   uv.needsUpdate = true
 }
+/** dev only: every stair-like ramp and spiral as built, in world space, for the navigation audit (window.stairs) */
+export const STAIR_LOG: ({ kind: string; a: [number, number, number]; b: [number, number, number]; hw: number } | { kind: 'spiral'; c: [number, number]; rIn: number; rOut: number; y0: number; y1: number; a0: number; span: number })[] = []
+if (import.meta.env.DEV) Object.assign(window, { stairs: STAIR_LOG })
 export const inBox = (b: WBox, x: number, z: number) => {
   const dx = x - b.x, dz = z - b.z
   return Math.abs(dx * b.c + dz * b.s) < b.hw && Math.abs(-dx * b.s + dz * b.c) < b.hd
@@ -161,6 +164,10 @@ export class Kit {
   /** walkable ramp along local z from (z0, h0) to (z1, h1), |x − cx| ≤ hw */
   ramp(kind: string, cx: number, hw: number, z0: number, h0: number, z1: number, h1: number) {
     const inv = new THREE.Matrix4().copy(this.F).invert(), oy = this.oy, v = new THREE.Vector3()
+    if (import.meta.env.DEV && Math.abs(h1 - h0) > 0.3) {
+      const [ax, az] = this.w(cx, z0), [bx, bz] = this.w(cx, z1)
+      STAIR_LOG.push({ kind, a: [ax, oy + h0, az], b: [bx, oy + h1, bz], hw })
+    }
     this.surfs.push({ kind, test: (px, pz) => {
       v.set(px, 0, pz).applyMatrix4(inv)
       if (Math.abs(v.x - cx) > hw || v.z < Math.min(z0, z1) || v.z > Math.max(z0, z1)) return null
@@ -478,20 +485,22 @@ function chaya(k: Kit) {
     k.glow(x, cy - 0.47, zf + 0.02, 0.7)
   }
   // side stair: open treads between two strings
-  const sx = -W / 2 - 0.48, z0 = -D / 2 + 0.05, z1 = D / 2 + 0.05, steps = 13, slope = -Math.atan2(cy, z1 - z0), run = Math.hypot(z1 - z0, cy)
+  // (1.55 m treads, clear of the wall: the standard stair width)
+  const sx = -W / 2 - 1.0, sw = 1.55, so = sw / 2 + 0.03, z0 = -D / 2 + 0.05, z1 = D / 2 + 0.05, steps = 13, slope = -Math.atan2(cy, z1 - z0), run = Math.hypot(z1 - z0, cy)
   for (let i = 0; i < steps; i++) {
     const t = (i + 0.5) / steps
-    k.box(M.woodWarm, sx, cy * t - 0.04, z0 + (z1 - z0) * t, 0.82, 0.06, (z1 - z0) / steps + 0.05)
+    k.box(M.woodWarm, sx, cy * t - 0.04, z0 + (z1 - z0) * t, sw, 0.06, (z1 - z0) / steps + 0.05)
   }
-  for (const s of [-1, 1]) k.box(M.woodDark, sx + s * 0.42, cy / 2 - 0.14, (z0 + z1) / 2, 0.07, 0.24, run, 0, slope)
-  k.box(M.woodWarm, sx, cy - 0.06, D / 2 + cw / 2, 0.9, 0.08, cw)
+  for (const s of [-1, 1]) k.box(M.woodDark, sx + s * so, cy / 2 - 0.14, (z0 + z1) / 2, 0.07, 0.24, run, 0, slope)
+  k.box(M.woodWarm, sx, cy - 0.06, D / 2 + cw / 2, sw + 0.1, 0.08, cw)
   for (const z of [z1 + 0.05, zf - 0.08]) {
-    k.box(M.woodDark, sx - 0.42, k.gy(sx - 0.42, z) - 0.15, z, 0.1, cy + 0.95 - k.gy(sx - 0.42, z), 0.1)
-    k.box(M.woodDark, sx, cy - 0.2, z, 0.95, 0.14, 0.1)
+    k.box(M.woodDark, sx - so, k.gy(sx - so, z) - 0.15, z, 0.1, cy + 0.95 - k.gy(sx - so, z), 0.1)
+    k.box(M.woodDark, sx, cy - 0.2, z, sw + 0.15, 0.14, 0.1)
   }
-  railing(k, sx - 0.42, D / 2 + 0.05, sx - 0.42, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
-  railing(k, sx - 0.42, zf - 0.05, -W / 2, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
-  k.box(M.woodDark, sx - 0.43, cy * 0.6 + 0.8, z0 + (z1 - z0) * 0.6, 0.05, 0.06, run * 0.8, 0, slope)
+  railing(k, sx - so, D / 2 + 0.05, sx - so, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
+  railing(k, sx - so, zf - 0.05, -W / 2, zf - 0.05, cy + 0.02, 0.8, M.woodDark, false)
+  for (const t of [0.3, 0.6]) k.box(M.woodDark, sx - so, cy * t - 0.1, z0 + (z1 - z0) * t, 0.07, 0.95, 0.07)
+  k.box(M.woodDark, sx - so - 0.01, cy * 0.55 + 0.8, z0 + (z1 - z0) * 0.55, 0.05, 0.06, run * 0.9, 0, slope)
   hipRoof(k, { hw: W / 2 + 0.75, hd: D / 2 + cw / 2 + 0.6, h: 1.55, curve: 1.45, lift: 0.22, tile: 0.8 }, 0, top, cw / 2, M.roofBrown)
   // red parasol and bench: tea is served outside
   {
@@ -510,12 +519,12 @@ function chaya(k: Kit) {
   k.solidBox(0, 0, W / 2 + 0.1, D / 2 + 0.1, -0.6, top + 0.6)
   k.solidBox(0, cw / 2, W / 2 + 0.6, D / 2 + cw / 2 + 0.5, top, top + 1.5, 0, true, false)
   k.flat('apato', 0, D / 2 + cw / 2, W / 2, cw / 2, cy + 0.02)
-  k.flat('apato', sx, D / 2 + cw / 2, 0.45, cw / 2, cy + 0.02)
-  k.ramp('apato', sx, 0.4, z0 - 0.15, 0, z1, cy + 0.02)
-  k.solidSeg(sx - 0.45, z0 + (z1 - z0) * 0.25, sx - 0.45, D / 2 + cw, 0.06, -0.3, cy + 1.0)
-  k.solidSeg(sx - 0.45, zf - 0.05, -W / 2, zf - 0.05, 0.08, cy - 0.2, cy + 1.0)
-  k.clearBox(-0.3, 0.4, W / 2 + 1.0, D / 2 + 1.2)
-  k.paintBox(-0.3, 0.6, W / 2 + 1.1, D / 2 + 1.5, 'rgba(150,132,104,0.9)', 0, 6)
+  k.flat('apato', (sx - so - W / 2) / 2, D / 2 + cw / 2, (W / 2 - sx + so) / 2 - W / 2 + 0.02, cw / 2, cy + 0.02)
+  k.ramp('apato', sx, so - 0.03, z0 - 0.15, Math.min(0, k.gy(sx, z0 - 0.15) + 0.02), z1, cy + 0.02)
+  k.solidSeg(sx - so, z0 + (z1 - z0) * 0.25, sx - so, D / 2 + cw, 0.06, -0.3, cy + 1.0)
+  k.solidSeg(sx - so, zf - 0.05, -W / 2, zf - 0.05, 0.08, cy - 0.2, cy + 1.0)
+  k.clearBox(-0.6, 0.4, W / 2 + 1.3, D / 2 + 1.2)
+  k.paintBox(-0.6, 0.6, W / 2 + 1.4, D / 2 + 1.5, 'rgba(150,132,104,0.9)', 0, 6)
 }
 
 /** Nagaya 長屋 — one long timber row of four homes under a single tiled gable, firewalls between them. */
@@ -712,7 +721,9 @@ export const deckY = (b: VBridge, t: number) => {
   return ya + (yb - ya) * t + Math.sin(t * Math.PI) * b.arch + 0.08
 }
 export function bridge(k: Kit, b: VBridge) {
+  b = { ...b, hw: Math.max(b.hw, 0.86) } // the standard 1.6 m between the rails
   const M = mats(), dx = b.b[0] - b.a[0], dz = b.b[1] - b.a[1], len = Math.hypot(dx, dz)
+  if (import.meta.env.DEV) STAIR_LOG.push({ kind: 'bridge', a: [b.a[0], deckY(b, 0) + 0.035, b.a[1]], b: [b.b[0], deckY(b, 1) + 0.035, b.b[1]], hw: b.hw })
   k.at((b.a[0] + b.b[0]) / 2, 0, (b.a[1] + b.b[1]) / 2, -Math.atan2(dz, dx))
   // local x runs a → b; deck height along it
   const X = (t: number) => t * len - len / 2, Y = (t: number) => deckY(b, t)
@@ -895,7 +906,7 @@ function build() {
   place(P.chaya, 2.3, 1.3, (k) => {
     chaya(k)
     fence(k, [[2.7, -0.6], [2.7, 1.9]], 'bamboo', 31)
-    fence(k, [[-3.0, -1.6], [1.6, -1.6]], 'bamboo', 32)
+    fence(k, [[-1.9, -1.6], [1.6, -1.6]], 'bamboo', 32)
     k.bed(0.6, -1.4, 0.9, 0.12)
   })
   place(P.nagaya, 3.7, 1.7, (k) => {

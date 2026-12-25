@@ -13,7 +13,7 @@ import { mats } from './materials'
 import { buildTree, type Species } from './trees'
 import { distToPolyline, greatTree, groundBlocks, gtl, heightAt, mnl, mountain, MOUNTAIN_FALLS, pondDist, radialT, steepness, type Level, type V2 } from './world'
 import {
-  CYL, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, noren, okiDoro, tsukubai, well,
+  CYL, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, noren, okiDoro, STAIR_LOG, tsukubai, well,
 } from './village'
 import { azumaya, cottage, hangLantern, paved, roofOver, shachi, shoji, site, stepStone } from './districts'
 import { andon, barrels, bucket, eachWall, footing, hedge, layPaths, leafBall, once, polyRoof, potted, railing, strut, timberWalls } from './carpentry'
@@ -107,7 +107,8 @@ function treeDeck(k: Kit, x: number, y: number, z: number, r: number, tr: number
   const posts = ring(n, r - 0.12)
   posts.forEach(([x0, z0], i) => {
     const [x1, z1] = posts[(i + 1) % n], mid = Math.atan2(z0 + z1, x0 + x1)
-    const skip = railGapAngles.some((g) => Math.abs(Math.atan2(Math.sin(mid - g), Math.cos(mid - g))) < 0.42)
+    // a gap at least a bridge wide (1.9 m) round each arrival angle
+    const skip = railGapAngles.some((g) => Math.abs(Math.atan2(Math.sin(mid - g), Math.cos(mid - g))) < 0.95 / r + Math.PI / n)
     k.cyl(M.woodDark, x0, -0.2, z0, 0.055, 1.2, true)
     k.cyl(M.rope, x0, 0.78, z0, 0.07, 0.1, true)
     if (skip) return
@@ -125,10 +126,10 @@ function treeDeck(k: Kit, x: number, y: number, z: number, r: number, tr: number
 }
 
 /** Drum house: eight timber-framed walls under a swept many-sided roof, built round the trunk or beside it. */
-function roundTreehouse(k: Kit, x: number, y: number, z: number, rad: number, wallH: number, hub: Hub, o: { roof?: Mat; skin?: Mat } = {}) {
+function roundTreehouse(k: Kit, x: number, y: number, z: number, rad: number, wallH: number, hub: Hub, o: { roof?: Mat; skin?: Mat; gallery?: number } = {}) {
   const M = mats(), wrap = Math.hypot(hub[0], hub[1]) < 0.5, S = 8, half = Math.PI / S, roof = o.roof ?? M.roofBrown
   k.push(x, y, z)
-  const R = rad + 0.7
+  const R = rad + (o.gallery ?? 0.7)
   discPlanks(k, M.woodWarm, R, 0, 0.4)
   const rim = ring(16, R - 0.03)
   rim.forEach(([ax, az], i) => {
@@ -172,7 +173,7 @@ function roundTreehouse(k: Kit, x: number, y: number, z: number, rad: number, wa
   }
   k.solidCirc(0, 0, rad + 0.08, -0.2, wallH + 1.4, true)
   const [wx, wz] = k.w(0, 0), oy = k.oy
-  k.surfs.push({ kind: 'treehouse', test: (px, pz) => (Math.hypot(px - wx, pz - wz) <= rad + 0.6 ? oy : null) })
+  k.surfs.push({ kind: 'treehouse', test: (px, pz) => (Math.hypot(px - wx, pz - wz) <= R - 0.1 ? oy : null) })
   k.pop()
 }
 
@@ -206,6 +207,8 @@ function cabinTreehouse(k: Kit, x: number, y: number, z: number, ry: number, w: 
 /** Walkable aerial suspension bridge between any two 3D points (x, y, z) inside the current Kit frame. */
 function aerialBridge(k: Kit, a: [number, number, number], b: [number, number, number], hw = 0.62, sag = -0.35) {
   const M = mats()
+  hw = Math.max(hw, 0.86) // the standard 1.6 m between the rails
+  if (import.meta.env.DEV) { const [ax, az] = k.w(a[0], a[2]), [bx, bz] = k.w(b[0], b[2]); STAIR_LOG.push({ kind: 'bridge', a: [ax, k.oy + a[1], az], b: [bx, k.oy + b[1], bz], hw }) }
   const dx = b[0] - a[0], dz = b[2] - a[2], len = Math.hypot(dx, dz)
   k.push((a[0] + b[0]) * 0.5, 0, (a[2] + b[2]) * 0.5, -Math.atan2(dz, dx)) // local +x along bridge
   const X = (t: number) => t * len - len * 0.5
@@ -226,7 +229,7 @@ function aerialBridge(k: Kit, a: [number, number, number], b: [number, number, n
       const t = d / len
       k.cyl(M.rope, X(t), Y(t) - 0.05, s * hw, 0.012, 0.94 + 0.08 * Math.sin(Math.PI * t))
     }
-    k.solidSeg(X(0), s * hw, X(1), s * hw, 0.06, Math.min(a[1], b[1]) + sag - 0.5, Math.max(a[1], b[1]) + 1.4)
+    k.solidSeg(X(0), s * hw, X(1), s * hw, 0.06, Math.min(a[1], b[1]) + sag - 0.1, Math.max(a[1], b[1]) + 1.4) // no lower: stairs pass beneath
   }
   // lanterns at both bridge heads
   for (const e of [0.05, 0.95]) {
@@ -248,40 +251,52 @@ function aerialBridge(k: Kit, a: [number, number, number], b: [number, number, n
 }
 
 /** Walkable spiral wooden staircase wrapping around an ancient tree trunk from `y0` up to `y1`. */
-function spiralStairs(k: Kit, cx: number, cz: number, rIn: number, rOut: number, y0: number, y1: number, a0: number, aSpan: number) {
-  const M = mats()
-  const steps = Math.max(10, Math.round(Math.abs(y1 - y0) / 0.22))
-  const rMid = (rIn + rOut) * 0.5
+/**
+ * Walkable spiral timber stair wound round a trunk, outside its decks, from `y0` up to `y1`, on stilts to the ground.
+ * Rails both sides (solid), open on the inner side where a deck meets it; `land` radians of flat landing at the top.
+ */
+function spiralStairs(k: Kit, cx: number, cz: number, rIn: number, rOut: number, y0: number, y1: number, a0: number, aSpan: number, o: { land?: number; deckStart?: boolean } = {}) {
+  const M = mats(), land = o.land ?? 0, sign = Math.sign(aSpan), absSpan = Math.abs(aSpan)
+  const steps = Math.max(10, Math.round(Math.abs(y1 - y0) / 0.2)), rMid = (rIn + rOut) * 0.5
+  const nLand = land > 0 ? Math.max(2, Math.round((land * rMid) / 0.45)) : 0, n = steps + nLand
   const [wcx, wcz] = k.w(cx, cz), oy = k.oy
-  for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1)
-    const a = a0 + t * aSpan
-    const y = y0 + t * (y1 - y0)
-    const x = cx + Math.cos(a) * rMid
-    const z = cz + Math.sin(a) * rMid
-    k.box(M.woodWarm, x, y - 0.08, z, rOut - rIn, 0.08, 0.44, -a)
-    // each tread rides on a bracket let into the trunk
-    if (i % 2 === 0) strut(k, M.woodDark, [cx + Math.cos(a) * rIn * 0.9, y - 0.75, cz + Math.sin(a) * rIn * 0.9], [cx + Math.cos(a) * (rOut - 0.1), y - 0.1, cz + Math.sin(a) * (rOut - 0.1)], 0.05)
-    const out = (ang: number, h: number): P3 => [cx + Math.cos(ang) * rOut, h, cz + Math.sin(ang) * rOut]
-    if (i % 2 === 0) k.box(M.woodDark, ...out(a, y - 0.25), 0.075, 1.2, 0.075, -a)
-    if (i > 0) {
-      const pa = a0 + ((i - 1) / (steps - 1)) * aSpan, py = y0 + ((i - 1) / (steps - 1)) * (y1 - y0)
-      strut(k, M.rope, out(pa, py + 0.86), out(a, y + 0.86), 0.028)
-      strut(k, M.rope, out(pa, py + 0.45), out(a, y + 0.45), 0.018)
-      strut(k, M.woodDark, out(pa, py - 0.14), out(a, y - 0.14), 0.07)
+  if (import.meta.env.DEV) STAIR_LOG.push({ kind: 'spiral', c: [wcx, wcz], rIn, rOut, y0: oy + y0, y1: oy + y1, a0, span: aSpan })
+  const angAt = (i: number) => (i < steps ? a0 + (i / (steps - 1)) * aSpan : a0 + aSpan + sign * ((i - steps + 1) / nLand) * land)
+  const yAt = (i: number) => (i < steps ? y0 + (i / (steps - 1)) * (y1 - y0) : y1)
+  const at = (a: number, r: number, h: number): P3 => [cx + Math.cos(a) * r, h, cz + Math.sin(a) * r]
+  const open = (y: number) => y1 - y < 0.6 || (!!o.deckStart && y - y0 < 0.6)
+  const depth = (absSpan / (steps - 1)) * rMid + 0.06
+  for (let i = 0; i < n; i++) {
+    const a = angAt(i), y = yAt(i)
+    k.box(M.woodWarm, ...at(a, rMid, y - 0.08), rOut - rIn, 0.08, depth, -a)
+    k.box(M.woodDark, ...at(a, rMid, y - 0.2), rOut - rIn + 0.1, 0.12, 0.1, -a)
+    // stilts to the ground every third tread
+    if (i % 3 === 0) for (const r of [rIn + 0.06, rOut - 0.06]) {
+      const [x, , z] = at(a, r, 0), g = k.gy(x, z)
+      if (y - g > 0.5) k.cyl(M.woodDark, x, g - 0.1, z, 0.07, y - g - 0.1, true)
+    }
+    for (const [r, side] of [[rOut, 1], [rIn, -1]] as const) {
+      const shut = side === 1 || !open(y)
+      if (i % 2 === 0 && shut) k.box(M.woodDark, ...at(a, r, y - 0.25), 0.075, 1.2, 0.075, -a)
+      if (i === 0) continue
+      const pa = angAt(i - 1), py = yAt(i - 1)
+      strut(k, M.woodDark, at(pa, r, py - 0.14), at(a, r, y - 0.14), 0.07)
+      if (!shut || (side === -1 && open(py))) continue
+      strut(k, M.rope, at(pa, r, py + 0.86), at(a, r, y + 0.86), 0.028)
+      strut(k, M.rope, at(pa, r, py + 0.45), at(a, r, y + 0.45), 0.018)
+      const [x0, , z0] = at(pa, r, 0), [x1, , z1] = at(a, r, 0)
+      k.solidSeg(x0, z0, x1, z1, 0.05, Math.min(py, y) - 0.3, Math.max(py, y) + 1.0)
     }
   }
-  // single clean spiral ramp surface query
-  const sign = Math.sign(aSpan)
-  const absSpan = Math.abs(aSpan)
+  // one continuous ramp under the treads, flat across the landing
   k.surfs.push({
     kind: 'stairs',
     test: (px, pz) => {
       const dx = px - wcx, dz = pz - wcz, rad = Math.hypot(dx, dz)
-      if (rad < rIn - 0.1 || rad > rOut + 0.15) return null
+      if (rad < rIn - 0.15 || rad > rOut + 0.15) return null
       let da = (Math.atan2(dz, dx) - a0) * sign
       while (da < -0.15) da += Math.PI * 2
-      if (da < -0.06 || da > absSpan + 0.08) return null
+      if (da < -0.06 || da > absSpan + land + 0.06) return null
       const t = Math.max(0, Math.min(1, da / absSpan))
       return oy + y0 + t * (y1 - y0)
     },
@@ -309,24 +324,25 @@ function greatTreeBuild() {
   const g4 = k.gy(T[4].x, T[4].z)
 
   // Elder Heart Tree (center): grand lower platform (y+3.8), upper platform (y+6.8), circular drum house + crown lookout!
-  treeDeck(k, 0.0, g0 + 3.8, -2.2, 4.1, 1.65, 10, [-2.9, -0.4, 1.0, 2.2])
+  treeDeck(k, 0.0, g0 + 3.8, -2.2, 4.1, 1.65, 10, [Math.PI, -0.49, 1.0, 2.12])
   cabinTreehouse(k, 0.0, g0 + 3.88, -6.1, 0, 3.2, 2.2, 2.1, 'hip', M.plaster, M.cloth, 3.9, 1.65)
-  treeDeck(k, 0.0, g0 + 6.9, -2.2, 3.7, 1.5, 10, [-2.8, -0.5, 1.05])
+  treeDeck(k, 0.0, g0 + 6.9, -2.2, 4.15, 1.5, 10, [Math.PI, 0.71, 2.15])
   roundTreehouse(k, 0.0, g0 + 6.98, -2.2, 2.35, 2.15, [0, 0, 1.45], { roof: M.roofBrown })
-  // Spiral climb from ground up to Tier 1 and continuing to Tier 2 around Elder Tree!
-  spiralStairs(k, 0.0, -2.2, 2.15, 3.25, g0 + 0.1, g0 + 3.8, 1.4, Math.PI * 1.25)
-  spiralStairs(k, 0.0, -2.2, 2.1, 3.15, g0 + 3.8, g0 + 6.9, 2.9, Math.PI * 1.1)
+  // One helix wound outside the decks: ground → landing at Tier 1's east rail gap → Tier 2, clear of the cabin and every bridge
+  const foot = (t: (typeof T)[number], a: number, r: number) => k.gy(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r) + 0.03
+  spiralStairs(k, 0.0, -2.2, 4.15, 5.85, foot(T[0], -0.98, 5), g0 + 3.8, -0.98, 1.68, { land: 0.3 })
+  spiralStairs(k, 0.0, -2.2, 4.15, 5.85, g0 + 3.8, g0 + 6.9, 1.0, 1.29, { land: 0.26, deckStart: true })
 
   // West Watch Tree: deck + rectangular thatch cabin + upper watch tower deck + spiral stairs from ground!
-  treeDeck(k, T[1].x, g1 + 3.6, T[1].z, 3.4, 1.25, 8, [0.0, 1.35])
+  treeDeck(k, T[1].x, g1 + 3.6, T[1].z, 3.4, 1.25, 8, [0.0, 1.35, -0.4])
   cabinTreehouse(k, T[1].x - 3.3, g1 + 3.68, T[1].z, Math.PI / 2, 2.8, 2.1, 2.0, 'thatch', M.earthWall, M.clothOchre, 3.3, 1.25)
-  roundTreehouse(k, T[1].x, g1 + 6.7, T[1].z, 1.9, 1.95, [0, 0, 1.1], { roof: M.woodAged, skin: M.earthWall })
-  spiralStairs(k, T[1].x, T[1].z, 1.7, 2.7, g1 + 0.1, g1 + 3.6, -2.1, Math.PI * 1.1)
+  roundTreehouse(k, T[1].x, g1 + 6.7, T[1].z, 1.9, 1.95, [0, 0, 1.1], { roof: M.woodAged, skin: M.earthWall, gallery: 1.5 })
+  spiralStairs(k, T[1].x, T[1].z, 3.45, 5.1, foot(T[1], -1.96, 4.3), g1 + 3.6, -1.96, 1.46, { land: 0.25 })
 
   // South-East Canopy Tree: wide deck + cozy elevated house + upper circular dwelling
   treeDeck(k, T[2].x, g2 + 3.9, T[2].z, 3.5, 1.3, 8, [-2.1, -1.6, 2.8])
   cabinTreehouse(k, T[2].x + 3.3, g2 + 3.98, T[2].z, -Math.PI / 2, 3.0, 2.2, 2.05, 'board', M.plaster, M.clothRed, 3.3, 1.3)
-  roundTreehouse(k, T[2].x, g2 + 7.1, T[2].z, 1.85, 1.9, [0, 0, 1.15], { roof: M.thatch, skin: M.earthWall })
+  roundTreehouse(k, T[2].x, g2 + 7.1, T[2].z, 1.85, 1.9, [0, 0, 1.15], { roof: M.thatch, skin: M.earthWall, gallery: 1.5 })
 
   // North-East Golden Tree: deck + thatched tree cabin
   treeDeck(k, T[3].x, g3 + 4.1, T[3].z, 3.2, 1.15, 8, [2.5, 1.4])
@@ -345,8 +361,8 @@ function greatTreeBuild() {
   aerialBridge(k, [T[4].x - 0.8, g4 + 3.4, T[4].z - 2.8], [T[1].x + 0.7, g1 + 3.6, T[1].z + 3.1], 0.6, -0.35) // SW ↔ West
   aerialBridge(k, [T[4].x + 1.7, g4 + 3.4, T[4].z - 2.2], [-2.1, g0 + 3.8, 1.2], 0.58, -0.38) // SW ↔ Elder
   // Tier 2 high sky-bridges
-  aerialBridge(k, [T[1].x + 1.9, g1 + 6.7, T[1].z - 0.2], [-3.4, g0 + 6.9, -2.2], 0.56, -0.48) // West T2 ↔ Elder T2
-  aerialBridge(k, [2.8, g0 + 6.9, 0.2], [T[2].x - 1.5, g2 + 7.1, T[2].z - 1.3], 0.56, -0.58) // Elder T2 ↔ SE T2
+  aerialBridge(k, [T[1].x + 3.2, g1 + 6.7, T[1].z - 0.2], [-4.1, g0 + 6.9, -2.2], 0.56, -0.48) // West T2 ↔ Elder T2
+  aerialBridge(k, [3.11, g0 + 6.9, 0.47], [T[2].x - 2.42, g2 + 7.1, T[2].z - 2.1], 0.56, -0.58) // Elder T2 ↔ SE T2
 
   // ---- Ground-level forest settlement: cozy cabins, pond footbridge, gardens, benches, lanterns
   const groundHouses: [number, number, number, Parameters<typeof cottage>[1]][] = [
@@ -370,7 +386,7 @@ function greatTreeBuild() {
   bench(k, 4.2, -1.8, -0.4, 1.2, true)
   bench(k, -5.8, -4.6, 0.9, 1.1)
   for (const [x, z, s] of [[-11.8, -5.8, 0.8], [-3.2, 0.6, 0.72], [3.6, -1.2, 0.75], [6.4, 2.2, 0.72], [0.4, 7.6, 0.72], [-7.4, 4.2, 0.72], [3.8, -9.2, 0.75]] as const) kasuga(k, x, z, s)
-  for (const [x, z] of [[-5.6, 2.0], [5.8, -4.2], [9.2, 1.2], [-2.2, 7.2], [1.4, -7.8]] as const) okiDoro(k, x, z, 0.9)
+  for (const [x, z] of [[-5.6, 2.0], [6.6, -4.9], [9.2, 1.2], [-2.2, 7.2], [1.4, -7.8]] as const) okiDoro(k, x, z, 0.9)
   fence(k, [[-12.6, -6.8], [-11.0, -4.8], [-8.8, -4.6]], 'bamboo', 901)
   fence(k, [[9.6, -4.8], [10.4, -2.6]], 'wood', 902)
   k.bed(-9.2, -7.2, 0.9, 0.35, 0.5)
@@ -447,16 +463,19 @@ function stoneStair(k: Kit, a: V2, b: V2, hw = 0.85) {
   const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz)
   const ya = k.gy(a[0], a[1]), yb = k.gy(b[0], b[1])
   k.push((a[0] + b[0]) * 0.5, 0, (a[1] + b[1]) * 0.5, -Math.atan2(dz, dx))
-  const n = Math.max(8, Math.round(len / 0.42))
+  const n = Math.max(8, Math.round(len / 0.32))
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n
     const x = -len * 0.5 + t * len
     const y = ya + (yb - ya) * t + 0.06
-    k.box(i % 3 === 0 ? M.stoneMoss : M.stone, x, y - 0.6, 0, len / n + 0.04, 0.55, hw * 2)
+    // the flight stands on its own masonry down to the ground wherever the slope falls away under it
+    const g = Math.min(y - 0.6, Math.min(k.gy(x, -hw), k.gy(x, hw)) - 0.2)
+    k.box(i % 3 === 0 ? M.stoneMoss : M.stone, x, g, 0, len / n + 0.04, y - 0.05 - g, hw * 2)
     k.box(M.stone, x, y - 0.09, 0, len / n + 0.07, 0.09, hw * 2 + 0.05)
+    for (const s of [-1, 1]) k.box(M.stoneMoss, x, g, s * (hw + 0.16), len / n + 0.05, y + 0.45 - g, 0.24)
   }
   for (const s of [-1, 1]) {
-    k.box(M.stoneMoss, 0, (ya + yb) * 0.5 - 0.55, s * (hw + 0.16), Math.hypot(len, yb - ya), 0.8, 0.24, 0, 0, Math.atan2(yb - ya, len))
+    k.box(M.stone, 0, (ya + yb) * 0.5 + 0.5, s * (hw + 0.16), Math.hypot(len, yb - ya), 0.12, 0.32, 0, 0, Math.atan2(yb - ya, len))
     for (const [e, yy] of [[-1, ya], [1, yb]]) {
       k.box(M.stone, (e * len) / 2, yy - 0.4, s * (hw + 0.16), 0.34, 1.05, 0.34)
       k.box(M.stoneMoss, (e * len) / 2, yy + 0.65, s * (hw + 0.16), 0.42, 0.1, 0.42)
@@ -465,6 +484,7 @@ function stoneStair(k: Kit, a: V2, b: V2, hw = 0.85) {
   }
   const ux = dx / len, uz = dz / len
   const [ax, az] = k.w(-len * 0.5, 0)
+  if (import.meta.env.DEV) { const [bx, bz] = k.w(len * 0.5, 0); STAIR_LOG.push({ kind: 'stoneStair', a: [ax, k.oy + ya, az], b: [bx, k.oy + yb, bz], hw }) }
   k.surfs.push({
     kind: 'stairs',
     test: (px, pz) => {
@@ -617,8 +637,9 @@ function mountainBuild() {
 
   // ---- 3-Tier Mountain Pagoda on the elevated East Hill Plateau + climbable stone stairway!
   pagoda(k, 15.4, -9.2)
-  stoneStair(k, [13.4, -4.8], [14.8, -6.9], 0.95)
-  k.push(13.2, k.gy(13.2, -4.5), -4.5, 0.56)
+  // the flight runs from the valley floor to the plateau edge (the hill is a cliff between)
+  stoneStair(k, [10.09, 0.17], [14.13, -5.9], 0.95)
+  k.push(9.59, k.gy(9.59, 0.92), 0.92, -0.59)
   gate(k, 0, 0, 2.1)
   for (const s of [-1, 1]) kasuga(k, s * 1.65, 0.35, 0.85)
   k.pop()

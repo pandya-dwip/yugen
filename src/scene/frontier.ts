@@ -357,7 +357,7 @@ function hollowBuild() {
   // ---------- walkable floors: the terraces and the gate plaza (one test in polar form) ----------
   k.surfs.push({ kind: 'stone', test: (x, z) => {
     const p = local(x, z), r = Math.hypot(p.x, p.z), a = Math.abs(Math.atan2(p.x, p.z))
-    if (r >= 6.8 && r <= 8.9 && a >= 0.19 && a <= 0.53) return PF + H // the park stairs' top landings
+    if (r >= 6.5 && r <= 8.9 && a >= 0.19 && a <= 0.44) return PF + H // the park stairs' top landings
     if (r < R0 || r > top) return null
     if (a < gap) return r <= plazaR ? PF + H : null
     return PF + Math.min(4, Math.floor((r - R0) / W) + 1) * H
@@ -381,7 +381,7 @@ function hollowBuild() {
   ] as const
   const sg = Math.sin(gap), cg = Math.cos(gap)
   for (const f of FL) {
-    const { m, t, s0, s1r, s1 } = f, yb = hh(t), yt = hh(t + 1), L0 = s1r - s0, Lr = s1 - s0, Le = Lr + 1.5, hw = 0.7
+    const { m, t, s0, s1r, s1 } = f, yb = hh(t), yt = hh(t + 1), L0 = s1r - s0, Lr = s1 - s0, Le = Lr + 1.5, hw = 0.82
     const run = Lr - L0, slopeA = Math.atan2(yt - yb, run), len = Math.hypot(run, yt - yb), yAt = (z: number) => yb + (yt - yb) * Math.min(1, Math.max(0, (z - L0) / run))
     k.push(m * (s0 * sg - 0.85 * cg), 0, s0 * cg + 0.85 * sg, m * gap) // local z out along the opening, x = +m toward the rock face
     // the landings reach over the terrace edge so nothing is left between them and the floor they serve
@@ -436,17 +436,19 @@ function hollowBuild() {
 
   // the park stairs: solid stone flights against the bowl wall, either side of the gate's inner mouth
   for (const m of [1, -1]) {
-    const A = P2(7.75, m * 1.35), Bp = P2(7.75, m * 0.42), len = Math.hypot(Bp[0] - A[0], Bp[1] - A[1])
+    // (centre pulled in off the wall so the flight is the standard 1.7 m between its rails)
+    const A = P2(7.57, m * 1.35), Bp = P2(7.57, m * 0.42), len = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]), hw = 0.85
     k.push(A[0], 0, A[1], Math.atan2(Bp[0] - A[0], Bp[1] - A[1]))
-    k.ramp('stairs', 0, 0.7, 0, 0, len, H)
+    k.ramp('stairs', 0, hw, 0, 0, len, H)
+    k.flat('stairs', 0, len + 0.5, hw, 0.5, H) // top landing in the flight's own frame: no gap at its inner corner
     const n = 20
-    for (let i = 0; i < n; i++) k.box(i % 5 === 2 ? M.stoneMoss : M.stone, 0, -0.35, ((i + 0.5) * len) / n, 1.4, 0.35 + ((i + 1) * H) / n, len / n + 0.02)
+    for (let i = 0; i < n; i++) k.box(i % 5 === 2 ? M.stoneMoss : M.stone, 0, -0.35, ((i + 0.5) * len) / n, hw * 2, 0.35 + ((i + 1) * H) / n, len / n + 0.02)
     for (const sx of [-1, 1]) {
-      k.solidSeg(sx * 0.75, 0.55, sx * 0.75, len, 0.08, -2, H + 1)
-      for (let i = 2; i <= n; i += 3) k.box(M.woodDark, sx * 0.72, ((i * H) / n) - 0.05, ((i - 0.5) * len) / n, 0.07, 0.95, 0.07)
-      k.add(M.woodDark, BOX, sx * 0.72, H / 2 + 0.9, len / 2 + 0.2, 0, 0.06, 0.06, Math.hypot(len - 0.4, H), -Math.atan2(H, len - 0.4))
+      k.solidSeg(sx * (hw + 0.08), 0.55, sx * (hw + 0.08), len, 0.08, -2, H + 1)
+      for (let i = 2; i <= n; i += 3) k.box(M.woodDark, sx * (hw + 0.05), ((i * H) / n) - 0.05, ((i - 0.5) * len) / n, 0.07, 0.95, 0.07)
+      k.add(M.woodDark, BOX, sx * (hw + 0.05), H / 2 + 0.9, len / 2 + 0.2, 0, 0.06, 0.06, Math.hypot(len - 0.4, H), -Math.atan2(H, len - 0.4))
     }
-    k.clearBox(0, len / 2, 0.95, len / 2 + 0.3)
+    k.clearBox(0, len / 2, hw + 0.25, len / 2 + 0.3)
     k.pop()
     const [a0, a1] = m > 0 ? [0.19, 0.53] : [-0.53, -0.19]
     k.add(M.paving, revolve([[R0, H], [6.8, H]], a0, a1, 4), 0, 0, 0)

@@ -10,7 +10,7 @@ import { BRIDGE, bridgeDeckY, GROVES, LANTERNS, PLANKS, rockSpots, SHRUBS, TORII
 import { SAKURA, SAKURA_POS } from '../scene/Sakura'
 import { TREE_KINDS } from '../scene/Vegetation'
 import type { TreeOpts } from '../scene/trees'
-import { heightAt, LEVELS, lower, radialT, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
+import { heightAt, LEVELS, lower, radialT, STAIR_RAIL, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
 import { villageBuild } from '../scene/village'
 import { districtsBuild } from '../scene/districts'
 import { expansionBuilds } from '../scene/expansion'
@@ -123,9 +123,14 @@ export function world() {
   }
   // ---- cliff stairs (a ramp along the step tops) + rope posts
   surfs.push({ kind: 'stairs', test: stairs })
-  for (let i = 0; i < STAIRS.steps; i += 4) {
-    const s = stairAt(i / (STAIRS.steps - 1)), ro = s.r + 0.68
-    solids.push({ k: 'c', x: Math.cos(s.a) * ro, z: Math.sin(s.a) * ro, r: 0.07, y0: s.y, y1: s.y + 0.95 })
+  // rope rail: posts every fourth step (matching Props), the rope itself solid between them
+  const ropeAt = (i: number) => { const s = stairAt(i / (STAIRS.steps - 1)), ro = s.r + STAIR_RAIL; return { x: Math.cos(s.a) * ro, z: Math.sin(s.a) * ro, y: s.y } }
+  const idx = [...Array.from({ length: Math.ceil(STAIRS.steps / 4) }, (_, j) => j * 4), STAIRS.steps - 1]
+  for (let j = 0, prev = ropeAt(0); j < idx.length; j++) {
+    const i = idx[j], q = ropeAt(i)
+    solids.push({ k: 'c', x: q.x, z: q.z, r: 0.07, y0: q.y, y1: q.y + 0.95 })
+    if (i) solids.push({ k: 's', ax: prev.x, az: prev.z, bx: q.x, bz: q.z, r: 0.04, y0: Math.min(prev.y, q.y) - 0.1, y1: Math.max(prev.y, q.y) + 0.95 })
+    prev = q
   }
   // ---- torii posts + lintels
   {
@@ -221,7 +226,7 @@ function stairs(x: number, z: number) {
   const t = clamp((a - STAIRS.a0) / (STAIRS.a1 - STAIRS.a0), 0, 1), s = stairAt(t)
   // + outward; the inner half of each step is set into the cliff, except at the top where it meets the rim
   const off = Math.hypot(x, z) - s.r
-  return off >= -0.12 - 1.0 * (1 - smoothstep(0, 0.15, t)) && off <= 0.56 ? s.y + 0.1 : null
+  return off >= -0.12 - 1.0 * (1 - smoothstep(0, 0.15, t)) && off <= STAIR_RAIL - 0.1 ? s.y + 0.1 : null
 }
 
 // ---------- queries ----------
