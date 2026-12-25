@@ -83,7 +83,8 @@ function moonDirection(h: number, out: THREE.Vector3) {
   return out.set(Math.cos(a) * 0.85, Math.sin(a) * 0.8, 0.55).normalize()
 }
 
-export function evaluate(hour: number) {
+/** `bend` may adjust env.c / env.n (weather) before they reach the uniforms. */
+export function evaluate(hour: number, bend?: () => void) {
   const h = ((hour % 24) + 24) % 24
   env.hour = h
   let i = parsed.length - 1
@@ -102,6 +103,7 @@ export function evaluate(hour: number) {
   const sun = env.sunDir.y > 0.0
   env.keyDir.copy(sun ? env.sunDir : env.moonDir)
   const keyScale = sun ? env.sunUp : env.moonUp
+  bend?.()
 
   const u = env.u
   u.uSunDir.value.copy(env.sunDir)

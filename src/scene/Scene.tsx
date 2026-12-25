@@ -14,6 +14,7 @@ import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
 import { Inhabitants } from '../explore/Inhabitants'
 import { Village } from './VillageScene'
+import { Weather } from './Weather'
 
 export const HOME = { pos: [52, 54, 96] as const, target: [-4, -2, -6] as const }
 
@@ -74,6 +75,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       <Props />
       <LanternLights />
       <Atmosphere />
+      <Weather />
       <SceneReady onReady={onReady} />
     </>
   )

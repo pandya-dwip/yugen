@@ -7,6 +7,7 @@ import { cloudTexture } from '../lib/textures'
 import { mergeGeometries, rockGeometry } from '../lib/geometry'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
+import { weather, wu } from '../env/weather'
 
 const E = env.u
 
@@ -20,6 +21,7 @@ export function skyMaterial() {
       uTime: windTime,
       uSunDir: E.uSunDir, uMoonDir: E.uMoonDir, uZenith: E.uZenith, uMid: E.uMid, uHorizon: E.uHorizon,
       uCloudLit: E.uCloudLit, uMtn: E.uMtn, uStars: E.uStars, uKeyColor: E.uKeyColor,
+      uCloudShade: E.uCloudShade, uCloud: wu.uCloud, uFlash: wu.uFlash, uBolt: wu.uBolt,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -29,10 +31,14 @@ export function skyMaterial() {
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uStars;
-      uniform vec3 uSunDir, uMoonDir, uZenith, uMid, uHorizon, uCloudLit, uMtn, uKeyColor;
+      uniform float uTime, uStars, uCloud, uFlash;
+      uniform vec3 uSunDir, uMoonDir, uZenith, uMid, uHorizon, uCloudLit, uMtn, uKeyColor, uCloudShade, uBolt;
       varying vec3 vDir;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += n2(p) * a; p = p * 2.03 + 7.1; a *= 0.5; } return s; }
       float range(float a, float p, float amp){
         return amp * (0.5 * abs(sin(3.0*a + p)) + 0.28 * abs(sin(7.0*a + p*1.7)) + 0.15 * abs(sin(13.0*a + p*2.3)) + 0.07 * sin(29.0*a + p));
       }
@@ -81,14 +87,34 @@ export function skyMaterial() {
         col = mix(col, mix(uMid, uZenith, 0.25), smoothstep(-0.03, -0.35, e));
         col = mix(col, mix(uMid, uZenith, 0.6) * 0.85, smoothstep(-0.35, -1.0, e));
 
+        // weather deck: an overcast of rolling cloud projected on a high ceiling, drifting with the wind
+        float cov = 0.0;
+        if (uCloud > 0.002 && e > -0.06) {
+          vec2 q = d.xz / (max(e, 0.0) + 0.09) * 0.32 + vec2(uTime * 0.012, uTime * 0.007);
+          float c = fbm(q) * 0.75 + fbm(q * 3.1 - uTime * 0.02) * 0.25;
+          cov = smoothstep(1.0 - uCloud * 0.95, 1.12 - uCloud * 0.55, c + uCloud * 0.25) * smoothstep(-0.06, 0.06, e);
+          vec3 cc = mix(uCloudShade, uCloudLit, smoothstep(0.25, 0.85, c) * 0.8 + 0.1);
+          col = mix(col, cc, cov);
+        }
+
+        // lightning: a forked stroke from the cloud base, and the whole deck lit from inside
+        if (uBolt.z > 0.01 && e > 0.0 && e < 0.5) {
+          float x = uBolt.x + (n2(vec2(e * 7.0, uBolt.y)) - 0.5) * 0.16 + (n2(vec2(e * 31.0, uBolt.y + 3.0)) - 0.5) * 0.04;
+          float da = abs(mod(az - x + 3.14159, 6.28318) - 3.14159) * (1.0 + e);
+          float fork = abs(mod(az - x - (0.32 - e) * 0.35 + 3.14159, 6.28318) - 3.14159) * step(e, 0.3) * step(0.12, e);
+          float core = exp(-da * 700.0) + 0.6 * exp(-(fork + step(fork, 0.0)) * 900.0);
+          col += vec3(0.85, 0.9, 1.25) * uBolt.z * (core * 3.0 + exp(-da * 35.0) * 0.25) * smoothstep(0.5, 0.36, e);
+        }
+        col += vec3(0.45, 0.5, 0.68) * uFlash * (0.35 + 0.65 * cov);
+
         // sun: glow + disc (only while above the clouds)
-        float sunVis = smoothstep(-0.06, 0.02, uSunDir.y);
+        float sunVis = smoothstep(-0.06, 0.02, uSunDir.y) * (1.0 - cov * 0.92);
         vec3 sunC = normalize(uKeyColor + 1e-4) * 1.2 + vec3(0.3, 0.2, 0.05);
         col += sunC * (pow(sunH, 6.0) * 0.25 + pow(sunH, 60.0) * 0.4) * sunVis + vec3(1.6, 1.45, 1.2) * smoothstep(0.9993, 0.9996, sunH) * sunVis;
 
         // moon: shaded disc with soft halo
         float mh = dot(d, uMoonDir);
-        float moonVis = smoothstep(-0.05, 0.05, uMoonDir.y) * (1.0 - sunVis * 0.85);
+        float moonVis = smoothstep(-0.05, 0.05, uMoonDir.y) * (1.0 - smoothstep(-0.06, 0.02, uSunDir.y) * 0.85) * (1.0 - cov * 0.95);
         float disc = smoothstep(0.99935, 0.9996, mh);
         vec3 mp = (d - uMoonDir) * 90.0;
         float maria = 0.75 + 0.25 * sin(mp.x * 3.1 + 1.0) * sin(mp.y * 2.7 + mp.z * 1.9);
@@ -147,7 +173,7 @@ const cloudFrag = /* glsl */ `
     #include <fog_fragment>
   }`
 
-interface CloudLayer { count: number; rMin: number; rMax: number; yMin: number; yMax: number; sMin: number; sMax: number; seed: number; opacity: number; /** keep |z| at least this large: clouds drift along x, so they never cross the islands */ clearZ?: number }
+interface CloudLayer { /** live opacity (weather), instead of the fixed `opacity` */ op?: { value: number }; count: number; rMin: number; rMax: number; yMin: number; yMax: number; sMin: number; sMax: number; seed: number; opacity: number; /** keep |z| at least this large: clouds drift along x, so they never cross the islands */ clearZ?: number }
 
 function Clouds(o: CloudLayer) {
   const ref = useRef<THREE.InstancedMesh>(null)
@@ -170,7 +196,8 @@ function Clouds(o: CloudLayer) {
   useMemo(() => {
     mat.uniforms.uMap.value = cloudTexture()
     mat.uniforms.uTime = windTime
-  }, [mat])
+    if (o.op) mat.uniforms.uOpacity = o.op
+  }, [mat, o.op])
   useLayoutEffect(() => {
     const r = rng(o.seed)
     const m = new THREE.Matrix4()
@@ -184,6 +211,8 @@ function Clouds(o: CloudLayer) {
     }
     ref.current!.instanceMatrix.needsUpdate = true
   }, [o])
+  // a layer faded out by the weather costs nothing
+  useFrame(() => void (o.op && (ref.current!.visible = o.op.value > 0.005)))
   return <instancedMesh ref={ref} args={[undefined, mat, o.count]} frustumCulled={false} renderOrder={-1}>
     <planeGeometry args={[1, 1]} />
   </instancedMesh>
@@ -191,13 +220,21 @@ function Clouds(o: CloudLayer) {
 
 // a thin sea well below the islands, and a few high clouds beyond them that never drift in front of the view
 const SEA: CloudLayer = { count: 70, rMin: 20, rMax: 180, yMin: -40, yMax: -30, sMin: 16, sMax: 36, seed: 1, opacity: 0.9 }
-const HIGH: CloudLayer = { count: 9, rMin: 0, rMax: 190, yMin: 8, yMax: 38, sMin: 26, sMax: 46, seed: 2, opacity: 0.7, clearZ: 135 }
+const highOp = { value: 0.7 }, bankOp = { value: 0 }
+const HIGH: CloudLayer = { count: 9, rMin: 0, rMax: 190, yMin: 8, yMax: 38, sMin: 26, sMax: 46, seed: 2, opacity: 0.7, clearZ: 135, op: highOp }
+// fog weather: low banks drifting through the archipelago, below and around the island rims
+const BANK: CloudLayer = { count: 34, rMin: 0, rMax: 150, yMin: -16, yMax: -3, sMin: 22, sMax: 44, seed: 3, opacity: 0, op: bankOp }
 
 export function CloudLayers() {
+  useFrame(() => {
+    highOp.value = 0.7 + wu.uCloud.value * 0.3
+    bankOp.value = weather.cur.fog * 0.75
+  })
   return (
     <>
       <Clouds {...SEA} />
       <Clouds {...HIGH} />
+      <Clouds {...BANK} />
     </>
   )
 }

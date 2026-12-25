@@ -11,16 +11,23 @@ import { tickWind } from '../lib/wind'
 import { clock, hourDelta, tickClock } from './time'
 import { env, evaluate } from './environment'
 import { fogUniforms } from './heightFog'
+import { applyWeather, tickWeather, weather } from './weather'
+import { tickAudio } from './weatherAudio'
 import { emissives } from '../scene/materials'
 import { skyMaterial } from '../scene/Sky'
 
+const look = new THREE.Vector3()
+
 /** Advances the clock and wind, then evaluates the environment — runs before everything else. */
 export function TimeController() {
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const dt = Math.min(delta, 0.1)
+    camera.getWorldDirection(look)
+    tickWeather(dt, Math.atan2(look.z, look.x))
+    tickAudio(dt)
     tickWind(dt)
     tickClock(dt)
-    evaluate(clock.current)
+    evaluate(clock.current, applyWeather)
     // light-on-dark overlay text after dusk (DOM touched only when it flips)
     const night = env.n.glow < 0.6
     if (night !== document.body.classList.contains('night')) document.body.classList.toggle('night', night)
@@ -54,8 +61,10 @@ export function LightingController() {
     key.current.intensity = n.keyI * (env.sunDir.y > 0 ? env.sunUp : env.moonUp)
     hemi.current.color.copy(c.hemiSky)
     hemi.current.groundColor.copy(c.hemiGround)
-    hemi.current.intensity = n.hemiI
-    amb.current.intensity = 0.12 + n.glow * 0.1
+    // lightning lights everything from the sky at once
+    const fl = weather.flash
+    hemi.current.intensity = n.hemiI + fl * 1.8
+    amb.current.intensity = 0.12 + n.glow * 0.1 + fl * 0.5
     amb.current.color.copy(c.hemiSky)
     fill.current.intensity = 0.25 + n.glow * 0.45
     fill.current.color.copy(c.hemiSky)
@@ -94,7 +103,7 @@ export function AtmosphereController() {
   const ibl = useMemo(() => {
     const s = new THREE.Scene()
     s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMaterial()))
-    return { scene: s, pmrem: new THREE.PMREMGenerator(gl), rt: null as THREE.WebGLRenderTarget | null, hour: -99, at: 0 }
+    return { scene: s, pmrem: new THREE.PMREMGenerator(gl), rt: null as THREE.WebGLRenderTarget | null, hour: -99, at: 0, sky: -1 }
   }, [gl])
   useEffect(() => {
     scene.fog = new THREE.Fog('#ffffff', 110, 420)
@@ -110,6 +119,10 @@ export function AtmosphereController() {
     // nights pull the fog closer so the island floats in its own pocket of air
     fog.near = 70 + n.glow * 50
     fog.far = 260 + n.glow * 170
+    // weather closes the distance in: fog most, then rain and falling snow (never below ~90 m, so paths stay readable)
+    const w = weather.cur, thick = Math.min(1, w.fog * 0.85 + w.rain * 0.3 + w.snow * 0.3)
+    fog.near *= 1 - 0.85 * thick
+    fog.far = Math.max(90, fog.far * (1 - 0.62 * thick))
     const hf = fogUniforms.uHeightFog.value
     hf.set(n.hfog, -26, -3 + n.hfog * 6, 0.03)
     fogUniforms.uHeightFogColor.value.copy(env.c.fog).lerp(env.c.cloudLit, 0.3)
@@ -117,12 +130,14 @@ export function AtmosphereController() {
     scene.environmentIntensity = n.envI
     // re-capture the sky for IBL only when the time has moved noticeably (PMREM is not per-frame work)
     const now = c.elapsedTime
-    if (Math.abs(hourDelta(ibl.hour, env.hour)) > 0.15 && now - ibl.at > 0.35) {
+    const sky = weather.cur.cloud + weather.cur.fog
+    if ((Math.abs(hourDelta(ibl.hour, env.hour)) > 0.15 || Math.abs(sky - ibl.sky) > 0.04) && now - ibl.at > 0.35) {
       const rt = ibl.pmrem.fromScene(ibl.scene, 0.02, 0.1, 200, { size: 256 })
       ibl.rt?.dispose()
       ibl.rt = rt
       scene.environment = rt.texture
       ibl.hour = env.hour
+      ibl.sky = sky
       ibl.at = now
     }
   })

@@ -7,6 +7,8 @@ import { noise2 } from './noise'
 export const windTime = { value: 0 }
 /** 0.35 (calm) … ~1.3 (gust); updated every frame by tickWind */
 export const windGust = { value: 0.6 }
+/** weather's multiplier on the gusts (1 = fair weather) */
+export const windScale = { value: 1 }
 const WIND_DIR = [0.82, 0.57] // blows toward +x / +z (off the front-right edge)
 
 /** CPU mirror of the gust envelope so other systems (petal bursts) stay in sync. */
@@ -18,7 +20,7 @@ export function gustAt(t: number) {
 
 export function tickWind(dt: number) {
   windTime.value += dt
-  windGust.value = gustAt(windTime.value)
+  windGust.value = gustAt(windTime.value) * windScale.value
 }
 
 /**

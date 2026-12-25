@@ -8,6 +8,7 @@ import { rng } from '../lib/noise'
 import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
+import { wu } from '../env/weather'
 import { battle, BATTLE_FALLS, distToPolyline, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
@@ -33,6 +34,7 @@ function surfaceMaterial() {
       uTime: windTime,
       uNormal: { value: waterNormal() },
       uKeyDir: E.uKeyDir, uKeyColor: E.uKeyColor, uZenith: E.uZenith, uHorizon: E.uHorizon, uAmbient: E.uAmbient, uLamps: E.uLamps,
+      uRain: wu.uRain,
     }),
     vertexShader: /* glsl */ `
       attribute vec2 flow; attribute float depth;
@@ -46,7 +48,7 @@ function surfaceMaterial() {
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uLamps; uniform sampler2D uNormal;
+      uniform float uTime, uLamps, uRain; uniform sampler2D uNormal;
       uniform vec3 uKeyDir, uKeyColor, uZenith, uHorizon, uAmbient;
       varying vec3 vW; varying vec2 vFlow; varying float vDepth;
       #include <fog_pars_fragment>
@@ -68,6 +70,16 @@ function surfaceMaterial() {
         float life = fract(uTime * 0.18 + hash(cell + 3.3)); float rr = length(lc) * 1.6;
         float ring = sin(rr * 26.0 - life * 22.0) * exp(-rr * 4.0) * (1.0 - life) * step(0.45, hash(cell + 9.2)) * (1.0 - min(speed * 3.0, 1.0));
         n.xz += normalize(lc + 1e-4) * ring * 0.6;
+        // rain: two staggered layers of small rings, each drop's ring spreading and fading in about a second
+        if (uRain > 0.002) for (int k = 0; k < 2; k++) {
+          float fk = float(k);
+          vec2 q = p / 0.42 + fk * 0.53, rc = floor(q);
+          vec2 rl = fract(q) - 0.5 - (vec2(hash(rc + fk), hash(rc + 5.3 + fk)) - 0.5) * 0.5;
+          float rlife = fract(uTime * (0.85 + 0.4 * hash(rc + 2.1)) + hash(rc + 4.7 + fk));
+          float rd = length(rl) * 0.42, rad = rlife * 0.2;
+          float rring = sin((rd - rad) * 150.0) * exp(-pow((rd - rad) * 38.0, 2.0)) * (1.0 - rlife) * step(1.0 - uRain * 0.85, hash(rc + 8.1 + fk * 3.0));
+          n.xz += normalize(rl + 1e-4) * rring * 2.2;
+        }
         n = normalize(vec3(n.x * 0.35, 1.0, n.z * 0.35));
 
         vec3 v = normalize(cameraPosition - vW);
