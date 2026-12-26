@@ -5,7 +5,8 @@ import { addArm, addFoot, addHead, addLeg, addNeck, addShoe, armRings, cheekLock
 import { addSleeve, beads, bodyProf, coat, crossStrap, curve, kimonoTop, knot, robe, sash, tail } from './garments'
 import { armSkin, ball, band, block, crease, disc, drape, fromThree, J, legSkin, lock, mix, pleats, ringG, rng, rope, seatSkin, skirtSkin, sleeveSkin, smoothstep, sweep, torsoSkin, tube, type Geo, type MatKey, type Model, type Prof, type SP, type V3 } from './kit'
 import { PAT } from './materials'
-import { boneMatrix, orient, plant, reach, type CharacterDef, type Pose } from './rig'
+import { kneel, seiza } from './acts'
+import { boneMatrix, orient, plant, reach, type CharacterDef, type Pose, type Reach } from './rig'
 
 // ---------- Shared pieces ----------
 type Q2 = [number, number][]
@@ -62,6 +63,8 @@ function sit({ b, r }: Pose, spread: number, tuck = 0) {
 const dressed = (f: Partial<FaceO> & Pick<FaceO, 'skin' | 'shade'>): FaceO => ({ lip: '#b9705c', blush: '#d98a70', blushAmt: 0.25, brow: '#201814', iris: '#3f2a1c', ...f })
 
 // ---------- 1. Eshin, elderly monk ----------
+/** palms together inside the loop of beads */
+const gassho = (p: Pose, y = 0) => { for (const [K, s] of [['L', 1], ['R', -1]] as const) reach(p, K, { to: [s * 0.013, 1.19 + y, 0.285], pole: [s, -0.75, -0.2], fingers: [0, 1, 0.12], thumb: [0, 0.1, -1] }) }
 export const monk: CharacterDef = {
   id: 'monk', phaseOffset: 3.1, scale: 0.955, stoop: 0.1,
   build(m) {
@@ -98,12 +101,31 @@ export const monk: CharacterDef = {
     b.chest.rotation.x += br * 0.016
     b.head.rotation.x += 0.1 + Math.max(0, Math.sin(t * 0.3)) ** 3 * 0.12
     b.head.rotation.y = Math.sin(t * 0.17) * 0.12
-    for (const [K, s] of [['L', 1], ['R', -1]] as const) reach(p, K, { to: [s * 0.013, 1.19 + br * 0.003, 0.285], pole: [s, -0.75, -0.2], fingers: [0, 1, 0.12], thumb: [0, 0.1, -1] })
+    gassho(p, br * 0.003)
+  },
+  move: (p) => gassho(p),
+  acts: {
+    meditate: {
+      low: true,
+      upper(p) { // long breaths; every so often he straightens and settles again
+        const { b, t } = p, br = Math.sin(t * 0.55), shift = Math.max(0, Math.sin(t * 0.12)) ** 10
+        b.spine.rotation.x -= 0.06 + shift * 0.08
+        b.spine.rotation.z = shift * 0.05 * Math.sin(t * 1.3)
+        b.chest.rotation.x += br * 0.025
+        b.head.rotation.x += 0.2 - shift * 0.12
+        gassho(p, br * 0.004)
+      },
+      legs(p) {
+        seiza(p)
+        p.b.lid.rotation.x = 0.95 * (1 - p.r.talk)
+      },
+    },
   },
 }
 
 // ---------- 2. Tokuji, merchant ----------
 const ABACUS: V3 = [0.015, 1.105, 0.315], TILT: V3 = [-0.95, 0, 0]
+const ABACUS_HOLD: Reach = { to: [0.17, 1.075, 0.265], pole: [1, -0.8, -0.3], fingers: [-0.55, 0.1, 0.8], thumb: [0.1, 1, 0.1] }
 export const merchant: CharacterDef = {
   id: 'merchant', phaseOffset: 0.9, scale: 0.97,
   build(m) {
@@ -151,9 +173,22 @@ export const merchant: CharacterDef = {
     const { b, t } = p, br = Math.sin(t * 1.5), k = smoothstep(-0.2, 0.2, Math.sin(t * 0.4)) * (1 - p.r.talk)
     b.chest.rotation.x += br * 0.013 - 0.05
     b.head.rotation.set(0.08 + k * 0.22, (1 - k) * Math.sin(t * 0.5) * 0.35, 0.03 * Math.sin(t * 0.7))
-    reach(p, 'L', { to: [0.17, 1.075, 0.265], pole: [1, -0.8, -0.3], fingers: [-0.55, 0.1, 0.8], thumb: [0.1, 1, 0.1] })
+    reach(p, 'L', ABACUS_HOLD)
     const tap = k * Math.max(0, Math.sin(t * 9)) * 0.014
     reach(p, 'R', { to: [-0.115 + k * 0.05 * Math.sin(t * 1.3), 1.17 + tap + p.r.talk * 0.06, 0.25 + p.r.talk * 0.05 * Math.sin(t * 3)], pole: [-1, -0.7, -0.3], fingers: [0.5, -0.5 + p.r.talk, 0.7], thumb: [0.6, 0.6, 0.1] })
+  },
+  move: (p) => reach(p, 'L', ABACUS_HOLD),
+  acts: {
+    arrange: {
+      upper(p) { // bends to the goods, sets one straight, looks the row over
+        const { b, t } = p, go = 1 - p.r.talk, d = smoothstep(-0.25, 0.25, Math.sin(t * 0.7)) * go, x = Math.sin(t * 0.31) * 0.16
+        b.spine.rotation.x += d * 0.2
+        b.chest.rotation.x += d * 0.14
+        b.head.rotation.set(0.1 + d * 0.22, -x * 1.4 + (1 - d) * go * 0.4 * Math.sin(t * 0.43), 0)
+        reach(p, 'L', ABACUS_HOLD)
+        reach(p, 'R', { to: [-0.17 + x, mix(1.05, 1.02 + 0.03 * Math.sin(t * 5), d), mix(0.2, 0.5, d)], pole: [-1, -0.6, -0.3], fingers: [0.15, -0.5, 0.85], thumb: [0.7, 0.5, 0.1] })
+      },
+    },
   },
 }
 
@@ -206,11 +241,26 @@ export const maiden: CharacterDef = {
     reach(p, 'R', { to: [-0.235, 1.12 + bless * 0.13, 0.24], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.1, 0.9], thumb: [bless * 0.3 * Math.sin(t * 3), 1, 0.05] })
     reach(p, 'L', { to: [0.085, 1.09, 0.165], pole: [1, -0.9, -0.2], fingers: [-1, 0.05, 0.15], thumb: [0, 1, 0.2] })
   },
+  move: (p) => reach(p, 'R', { to: [-0.235, 1.12, 0.22 - p.sn * 0.02], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.1, 0.9], thumb: [0, 1, 0.05] }),
+  acts: {
+    pray: {
+      upper(p) { // two bows and a slow sweep of the wand
+        const { b, t } = p, c = (t * 0.09) % 1, go = 1 - p.r.talk, bow = (smoothstep(0.05, 0.13, c) - smoothstep(0.2, 0.28, c) + smoothstep(0.32, 0.4, c) - smoothstep(0.47, 0.55, c)) * go, wave = smoothstep(0.6, 0.68, c) * (1 - smoothstep(0.92, 1, c)) * go
+        b.spine.rotation.x += bow * 0.45
+        b.chest.rotation.x += bow * 0.22
+        b.head.rotation.x += 0.08 + bow * 0.2
+        reach(p, 'R', { to: [-0.2 + wave * 0.16 * Math.sin(t * 1.8), 1.12 + wave * 0.16, 0.26 + wave * 0.05], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.1, 0.9], thumb: [0, 1, 0.05] })
+        reach(p, 'L', { to: [0.085, 1.09, 0.165], pole: [1, -0.9, -0.2], fingers: [-1, 0.05, 0.15], thumb: [0, 1, 0.2] })
+      },
+    },
+  },
   props: (p) => orient(p, 'wand', [-0.22 + 0.03 * Math.sin(p.t * 0.7), 1, 0.12], [0, 0, 1]),
   swing: HAIR_SWING,
 }
 
 // ---------- 4. Haruto, young apprentice ----------
+/** wooden sword resting on the right shoulder */
+const shoulder = (p: Pose) => reach(p, 'R', { to: [-0.2, 1.2, 0.2], pole: [-0.8, -1, -0.2], fingers: [0.2, 0.75, 0.6], thumb: [-0.12, 0.62, -0.78] })
 export const apprentice: CharacterDef = {
   id: 'apprentice', phaseOffset: 1.2, scale: 0.77,
   build(m) {
@@ -251,14 +301,37 @@ export const apprentice: CharacterDef = {
     const { b, t } = p, c = (t * 0.42) % 1, go = 1 - p.r.talk
     // raise, hold a breath, cut, settle
     const up = (smoothstep(0.1, 0.42, c) - smoothstep(0.55, 0.63, c)) * go, ang = mix(1.12, -0.55, up), d: V3 = [0, Math.cos(ang), Math.sin(ang)]
-    b.head.scale.setScalar(1.27)
     b.chest.rotation.x += -up * 0.12 + 0.05 * smoothstep(0.55, 0.63, c) * (1 - smoothstep(0.7, 0.95, c)) * go
     b.head.rotation.set(-0.02 - 0.1 * up, 0.06 * Math.sin(t * 0.7), 0)
     const hand: V3 = [-0.012, mix(1.1, 1.53, up), mix(0.29, 0.2, up)], fingers: V3 = [0, -d[2], d[1]]
     reach(p, 'R', { to: [hand[0] - 0.022, hand[1], hand[2]], pole: [-0.9, -0.8, 0], fingers: [0.25, fingers[1], fingers[2]], thumb: d })
     reach(p, 'L', { to: [hand[0] + 0.03, hand[1] - d[1] * 0.12, hand[2] - d[2] * 0.12], pole: [0.9, -0.8, 0], fingers: [-0.25, fingers[1], fingers[2]], thumb: d })
   },
+  move: shoulder,
+  acts: {
+    stand: {
+      upper(p) {
+        const { b, t } = p
+        b.head.rotation.set(-0.04 + 0.05 * Math.sin(t * 0.8), 0.55 * Math.sin(t * 0.45) * (1 - p.r.talk), 0.05 * Math.sin(t * 0.6))
+        b.elL.rotation.x = -0.25
+        b.shL.rotation.z = 0.1
+        shoulder(p)
+      },
+    },
+    rest: {
+      low: true,
+      upper(p) { // out of breath, wooden sword across his knees
+        const { b, t } = p, br = Math.sin(t * 2.4)
+        b.spine.rotation.x += 0.1
+        b.chest.rotation.x += 0.05 + br * 0.03
+        b.head.rotation.set(-0.02 + br * 0.02, 0.4 * Math.sin(t * 0.37) * (1 - p.r.talk), 0.06 * Math.sin(t * 0.5))
+        for (const [K, s] of [['R', -1], ['L', 1]] as const) reach(p, K, { to: [s * 0.14, 1.03, 0.24], pole: [s, -0.6, -0.4], fingers: [s * -0.1, -0.35, 1], thumb: [1, 0.1, 0.1] })
+      },
+      legs: seiza,
+    },
+  },
   props(p) {
+    p.b.head.scale.setScalar(1.27)
     const e = boneMatrix(p.b.haR, new THREE.Matrix4()).elements // blade follows the thumb line
     orient(p, 'bokken', [e[8], e[9], e[10]], [-e[4], -e[5], -e[6]])
   },
@@ -320,6 +393,21 @@ export const herbalist: CharacterDef = {
     reach(p, 'R', { to: [-0.12, 1.12 + look * 0.09, 0.24], pole: [-0.9, -1, -0.2], fingers: [0.6, 0, 0.8], thumb: [0.1 + 0.25 * look * Math.sin(t * 1.6), 1, 0.15] })
     reach(p, 'L', { to: [0.118, 1.2 + br * 0.003, 0.155], pole: [1, -1, 0], fingers: [-0.6, 0.55, 0.1], thumb: [0, 1, 0.3] })
   },
+  move: (p) => reach(p, 'L', { to: [0.118, 1.2, 0.155], pole: [1, -1, 0], fingers: [-0.6, 0.55, 0.1], thumb: [0, 1, 0.3] }),
+  acts: {
+    gather: {
+      low: true,
+      upper(p) { // down among the stems, then up to the light for a look
+        const { b, t } = p, go = 1 - p.r.talk, d = smoothstep(-0.2, 0.35, Math.sin(t * 0.55)) * go, pick = d * Math.sin(t * 3.1)
+        b.spine.rotation.x += 0.1 + d * 0.3
+        b.chest.rotation.x += d * 0.2
+        b.head.rotation.set(0.12 + d * 0.12, -0.12, 0.06 * Math.sin(t * 0.4))
+        reach(p, 'R', { to: [-0.12 + 0.03 * pick, mix(1.17, 0.9, d) + pick * 0.02, mix(0.25, 0.42, d)], pole: [-0.9, -0.6, -0.2], fingers: [0.3, mix(0, -0.9, d), 0.6], thumb: [0.2, 1, 0.3] })
+        reach(p, 'L', { to: [0.16, mix(1.06, 0.95, d), mix(0.22, 0.36, d)], pole: [1, -0.5, -0.2], fingers: [-0.3, -0.6, 0.8], thumb: [-0.6, 0.5, 0.2] })
+      },
+      legs: kneel,
+    },
+  },
   props: (p) => orient(p, 'sprig', [0.15 + 0.12 * Math.sin(p.t * 1.6), 1, 0.3]),
 }
 /** Pack strap over one shoulder. */
@@ -330,6 +418,13 @@ function crossStrapY(m: Model, pr: Prof, s: number, col: string) {
 }
 
 // ---------- 6. Kyuemon, old storyteller ----------
+const SCROLL: V3 = [0, 1.14, 0.3]
+/** fan lowered, other hand behind the back */
+function stroll(p: Pose) {
+  reach(p, 'R', { to: [-0.22, 0.97, 0.17], pole: [-0.8, -1, -0.4], fingers: [0.3, -0.5, 0.8], thumb: [0, 1, 0.3] })
+  reach(p, 'L', { to: [0.05, 1.03, -0.17], pole: [1, -0.4, -0.5], fingers: [-1, -0.1, 0], thumb: [0, 1, -0.2] })
+}
+const show = (p: Pose, scroll: boolean) => { p.b.scroll.scale.setScalar(scroll ? 1 : 0.001); p.b.fan.scale.setScalar(scroll ? 0.001 : 1) }
 export const storyteller: CharacterDef = {
   id: 'storyteller', phaseOffset: 5.9, scale: 0.94, stoop: 0.34,
   build(m) {
@@ -371,6 +466,11 @@ export const storyteller: CharacterDef = {
       f('cloth', at(block(0.046, 0.125, 0.002, [0, 0.172, 0], [0, 0, 0], 0.1)), Math.abs(i - 6) < 3 ? '#cf4030' : '#f0e4c8', [0.96, 1.04])
       f('cloth', at(block(0.05, 0.02, 0.0028, [0, 0.235, 0], [0, 0, 0], 0.1)), GOLD)
     }
+    // a scroll he unrolls to read (shown only then)
+    m.bone('scroll', 'chest', SCROLL)
+    m.add('cloth', block(0.25, 0.17, 0.003, SCROLL, [-0.75, 0, 0]), 'scroll', '#efe4c6', { ao: [0.96, 1.04] })
+    for (let i = 0; i < 7; i++) m.add('cloth', block(0.004, 0.12, 0.0045, [SCROLL[0] - 0.09 + i * 0.03, SCROLL[1], SCROLL[2]], [-0.75, 0, 0]), 'scroll', '#4a4038')
+    for (const s of [-1, 1]) m.add('wood', tube([[s * 0.13, SCROLL[1] - 0.075, SCROLL[2] - 0.07], [s * 0.13, SCROLL[1] + 0.075, SCROLL[2] + 0.07]], 0.014, { seg: 8, sub: 1 }), 'scroll', '#5a2f1a')
     // three-legged stool, and a stack of scrolls beside it
     m.bone('ground', '', [0, 0, 0])
     m.add('wood', disc(0.185, 0.04, [0, 0.405, -0.05], [0, 0, 0], 24), 'ground', '#7a5230')
@@ -393,13 +493,44 @@ export const storyteller: CharacterDef = {
     reach(p, 'R', { to: [-0.16 + 0.02 * w, 1.17 + 0.05 * tell, 0.27], pole: [-0.8, -1, -0.1], fingers: [0.5, 0.1, 0.85], thumb: [-0.25 + 0.2 * w, 1, 0.1] })
     reach(p, 'L', { to: [0.15, 0.985, 0.3], pole: [1, -0.5, -0.3], fingers: [-0.1, -0.25, 1], thumb: [-0.7, 0.5, 0.2] })
   },
-  props(p) {
-    sit(p, 0.2)
-    orient(p, 'fan', [-0.25 + 0.2 * Math.sin(p.t * 2.2), 1, 0.1], [0.15, 0, 1])
+  move: stroll,
+  legs: (p) => sit(p, 0.2),
+  acts: {
+    stand: {
+      upper(p) {
+        p.b.chest.rotation.x += Math.sin(p.t) * 0.014
+        p.b.head.rotation.y = 0.5 * Math.sin(p.t * 0.35) * (1 - p.r.talk)
+        stroll(p)
+      },
+    },
+    read: {
+      low: true,
+      upper(p) { // along the line, and back to the next
+        const { b, t } = p, c = (t * 0.16) % 1, up = Math.max(0, Math.sin(t * 0.19)) ** 8
+        b.chest.rotation.x += Math.sin(t) * 0.012
+        b.head.rotation.x += 0.24 - up * 0.3
+        b.head.rotation.y = mix(-0.14, 0.14, c < 0.85 ? c / 0.85 : (1 - c) / 0.15)
+        for (const [K, s] of [['L', 1], ['R', -1]] as const) reach(p, K, { to: [s * 0.17, 1.075, 0.225], pole: [s, -0.8, -0.3], fingers: [-s * 0.3, 0.45, 0.8], thumb: [-s, 0.5, 0] })
+      },
+      legs: (p) => sit(p, 0.2),
+      props: (p) => show(p, true),
+    },
+  },
+  props(p, w) {
+    show(p, false)
+    const up = p.r.act ? 1 : w
+    orient(p, 'fan', [mix(-0.25 + 0.2 * Math.sin(p.t * 2.2), -0.2, up), mix(1, 0.35, up), mix(0.1, 1, up)], [0.15, up, 1 - up])
   },
 }
 
 // ---------- 7. Isaku, fisherman ----------
+/** rod over the shoulder, pointing back and up */
+const shoulderRod = (p: Pose) => reach(p, 'R', { to: [-0.2, 1.23, 0.21], pole: [-0.8, -1, -0.2], fingers: [0.2, 0.75, 0.6], thumb: [-0.06, 0.62, -0.78] })
+const rodAt = (p: Pose, up: V3, front: V3) => {
+  orient(p, 'rod', up, front)
+  orient(p, 'line', [0.02 * Math.sin(p.t * 0.8), 1, 0.02 * Math.cos(p.t * 0.7)])
+}
+const rodBack = (p: Pose) => rodAt(p, [-0.08, 0.55, -0.83], [0, 0.83, 0.55])
 const ROD = 2.0
 export const fisherman: CharacterDef = {
   id: 'fisherman', phaseOffset: 2.0, scale: 1.01, stoop: 0.16, bound: 2.6,
@@ -456,15 +587,68 @@ export const fisherman: CharacterDef = {
     reach(p, 'R', { to: [-0.13, 1.045 + nib * 0.008, 0.33], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.7, 0.5], thumb: [0.05, 0.62, 1] })
     reach(p, 'L', { to: [0.12, 0.965, 0.3], pole: [1, -0.6, -0.3], fingers: [-0.45, -0.35, 0.85], thumb: [-0.5, 0.7, 0.2] })
   },
-  props(p) {
-    sit(p, 0.3)
-    orient(p, 'rod', [0.04, 0.5 + 0.015 * Math.sin(p.t * 0.6), 1], [0, -1, 0.3])
-    orient(p, 'line', [0.02 * Math.sin(p.t * 0.8), 1, 0.02 * Math.cos(p.t * 0.7)])
+  move: shoulderRod,
+  legs: (p) => sit(p, 0.3),
+  acts: {
+    stand: {
+      upper(p) {
+        p.b.chest.rotation.x += Math.sin(p.t * 1.1) * 0.015
+        p.b.head.rotation.y = 0.45 * Math.sin(p.t * 0.3) * (1 - p.r.talk)
+        shoulderRod(p)
+      },
+      props: rodBack,
+    },
+    adjust: {
+      low: true,
+      upper(p) { // draws the rod in and runs a hand along it, checking the line
+        const { b, t } = p, k = 0.5 + 0.5 * Math.sin(t * 0.9)
+        b.head.rotation.x += 0.1
+        b.head.rotation.y = 0.1 + 0.1 * k
+        reach(p, 'R', { to: [-0.13, 1.0, 0.26], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.5, 0.6], thumb: [0.05, 0.8, 0.6] })
+        reach(p, 'L', { to: [-0.01 + 0.03 * k, 1.13 + 0.12 * k, 0.28 + 0.07 * k], pole: [1, -0.5, -0.2], fingers: [-0.8, 0.1, 0.5], thumb: [0.05, 0.9, 0.5] })
+      },
+      legs: (p) => sit(p, 0.3),
+      props: (p) => rodAt(p, [0.08, 1, 0.55], [0, -0.55, 1]),
+    },
+    doze: {
+      low: true,
+      upper(p) { // chin sinks, jerks up, sinks again
+        const { b, t } = p, c = (t * 0.07) % 1, nod = (smoothstep(0, 0.8, c) - smoothstep(0.86, 0.9, c)) * (1 - p.r.talk)
+        b.spine.rotation.x += 0.12 * nod
+        b.chest.rotation.x += Math.sin(t * 0.8) * 0.025
+        b.head.rotation.x += 0.15 + 0.4 * nod
+        b.head.rotation.z = 0.12 * nod
+        reach(p, 'R', { to: [-0.15, 1.02, 0.24], pole: [-1, -0.9, -0.2], fingers: [0.35, -0.3, 0.8], thumb: [0, 1, 0.2] })
+        reach(p, 'L', { to: [0.12, 0.965, 0.3], pole: [1, -0.6, -0.3], fingers: [-0.45, -0.35, 0.85], thumb: [-0.5, 0.7, 0.2] })
+      },
+      legs: (p) => sit(p, 0.3),
+      props: (p) => rodAt(p, [-0.12, 1, 0.12], [0, 0, 1]),
+    },
+    wash: {
+      low: true,
+      upper(p) { // rinses a hand in the pool
+        const { b, t } = p, d = smoothstep(-0.3, 0.2, Math.sin(t * 0.5)) * (1 - p.r.talk)
+        b.spine.rotation.x += 0.08 + d * 0.3
+        b.chest.rotation.x += d * 0.18
+        b.head.rotation.x += 0.1
+        shoulderRod(p)
+        reach(p, 'L', { to: [0.13 + 0.05 * d * Math.sin(t * 3), mix(1.05, 0.88, d), mix(0.26, 0.42, d)], pole: [1, -0.5, -0.2], fingers: [-0.2, mix(-0.2, -0.8, d), 0.8], thumb: [-1, 0.2, 0.2] })
+      },
+      legs: kneel,
+      props: rodBack,
+    },
   },
+  props: (p, w) => (w > 0 ? rodBack(p) : rodAt(p, [0.04, 0.5 + 0.015 * Math.sin(p.t * 0.6), 1], [0, -1, 0.3])),
 }
 
 // ---------- 8. Tomoe, warrior ----------
-const SHAFT = 1.05
+const SHAFT = 1.05, POLE_GRIP: V3 = [0.028, -0.07, 0.004]
+/** naginata drill: guard, raise, cut across, recover — [blade direction, right-hand height, reach, body twist] */
+const KATA: [V3, number, number, number][] = [[[0.1, 0.3, 1], 1.08, 0.3, 0.1], [[-0.35, 1, -0.35], 1.32, 0.2, -0.5], [[0.75, -0.15, 0.8], 1.1, 0.38, 0.55], [[0.95, 0.25, 0.1], 1.08, 0.26, 0.75]]
+const kata = (t: number) => {
+  const c = (t * 0.26) % 1 * 4, i = Math.floor(c), f = smoothstep(i === 1 ? 0.55 : 0.2, i === 1 ? 0.95 : 0.9, c - i), a = KATA[i], b = KATA[(i + 1) % 4]
+  return { d: a[0].map((v, k) => mix(v, b[0][k], f)) as V3, y: mix(a[1], b[1], f), z: mix(a[2], b[2], f), twist: mix(a[3], b[3], f) }
+}
 export const warrior: CharacterDef = {
   id: 'warrior', phaseOffset: 0.3, scale: 1.045,
   build(m) {
@@ -532,9 +716,40 @@ export const warrior: CharacterDef = {
     // left fist on the hip
     reach(p, 'L', { to: [0.2, 1.035, 0.035], pole: [1, -0.05, -0.55], fingers: [-0.6, -0.55, 0.45], thumb: [0.1, 0.6, 1] })
   },
-  props(p) {
-    orient(p, 'pole', [0, 1, 0.02], [0.3, 0, 1])
-    plant(p, 'pole', [0.028, -0.07, 0.004], SHAFT, 0)
+  move: (p) => reach(p, 'R', { to: [-0.3, 1.1, 0.19 - p.sn * 0.05], pole: [-0.8, -1, -0.4], fingers: [0.35, -0.05, 1], thumb: [0, 1, 0] }),
+  acts: {
+    kata: {
+      upper(p) {
+        const { b, t } = p, k = kata(t), go = 1 - p.r.talk, n = new THREE.Vector3(...k.d).normalize()
+        b.spine.rotation.y = k.twist * 0.45 * go
+        b.chest.rotation.y = k.twist * 0.35 * go
+        b.head.rotation.set(0.02, -k.twist * 0.6 * go, 0)
+        const R: V3 = [-0.1, k.y, k.z], L: V3 = [R[0] - n.x * 0.36 + 0.06, R[1] - n.y * 0.36, Math.max(0.1, R[2] - n.z * 0.36)]
+        const across: V3 = [0.8, -0.2, 0.6]
+        reach(p, 'R', { world: true, to: R, pole: [-1, -0.6, -0.2], fingers: across, thumb: k.d })
+        reach(p, 'L', { world: true, to: L, pole: [1, -0.6, -0.2], fingers: [-0.8, -0.2, 0.6], thumb: k.d })
+      },
+      props(p) {
+        orient(p, 'pole', kata(p.t).d, [0, -1, 0.5])
+        p.b.pole.position.set(...POLE_GRIP)
+        orient(p, 'tassel', [0.05 * Math.sin(p.t * 1.4), 1, 0.05])
+      },
+    },
+    rest: {
+      low: true,
+      upper(p) { // one knee down, weight on the planted shaft
+        const { b, t } = p, br = Math.sin(t)
+        b.chest.rotation.x = 0.05 + br * 0.015
+        b.head.rotation.set(0.1, 0.3 * Math.sin(t * 0.22) * (1 - p.r.talk), 0)
+        reach(p, 'R', { world: true, to: [-0.27, 0.92, 0.26], pole: [-1, -0.8, -0.2], fingers: [0.35, -0.05, 1], thumb: [0, 1, 0] })
+        reach(p, 'L', { to: [0.14, 0.98, 0.3], pole: [1, -0.4, -0.3], fingers: [-0.3, -0.3, 0.9], thumb: [-0.7, 0.5, 0.1] })
+      },
+      legs: kneel,
+    },
+  },
+  props(p, w) {
+    orient(p, 'pole', [0, 1, 0.02 + w * 0.06 * p.sn], [0.3, 0, 1])
+    plant(p, 'pole', POLE_GRIP, SHAFT, w * 0.09)
     orient(p, 'tassel', [0.05 * Math.sin(p.t * 1.4), 1, 0.05])
   },
   swing: [{ bone: 'hair', rest: 0.05, gain: 0.7, max: 0.75, wind: 0.05 }, { bone: 'hair2', rest: 0.03, gain: 0.3, max: 0.35, wind: 0.07, phase: 1.4 }],
@@ -542,6 +757,8 @@ export const warrior: CharacterDef = {
 
 // ---------- 9. Kaede, travelling artist ----------
 const CANVAS: V3 = [-0.12, 1.2, 0.6]
+/** palette on the forearm */
+const palm = (p: Pose) => reach(p, 'L', { to: [0.16, 1.06 + Math.sin(p.t * 1.4) * 0.004, 0.2], pole: [1, -1, -0.2], fingers: [-0.45, 0.05, 0.9], thumb: [0.85, 0.35, 0.4] })
 export const artist: CharacterDef = {
   id: 'artist', phaseOffset: 3.7, scale: 0.98,
   build(m) {
@@ -618,7 +835,28 @@ export const artist: CharacterDef = {
     b.head.rotation.set(mix(-0.06, 0.12, paint), mix(0.3 * Math.sin(t * 0.3), 0.1 * Math.sin(t * 0.9), paint), mix(0.1, -0.03, paint))
     const dab = paint * Math.sin(t * 2.6)
     reach(p, 'R', { to: [-0.16 + 0.06 * Math.sin(t * 0.8) * paint, mix(1.09, 1.21, paint) + dab * 0.025, mix(0.27, 0.37, paint)], pole: [-0.9, -1, -0.1], fingers: [0.35, mix(0, 0.1, paint), 1], thumb: [0.45, 1, 0.25] })
-    reach(p, 'L', { to: [0.16, 1.06 + br * 0.004, 0.2], pole: [1, -1, -0.2], fingers: [-0.45, 0.05, 0.9], thumb: [0.85, 0.35, 0.4] })
+    palm(p)
+  },
+  move: palm,
+  acts: {
+    observe: {
+      upper(p) { // head on one side, brush by the chin, weight on the back foot
+        const { b, t } = p, go = 1 - p.r.talk, k = Math.sin(t * 0.45)
+        b.spine.rotation.set(-0.06, 0, 0.04 * k * go)
+        b.chest.rotation.x += Math.sin(t * 1.4) * 0.012
+        b.head.rotation.set(0.04, 0.12 * Math.sin(t * 0.31) * go, 0.2 * k * go)
+        reach(p, 'R', { to: [-0.055, 1.36 + 0.01 * k, 0.21], pole: [-0.8, -1, 0.1], fingers: [0.35, 0.8, 0.1], thumb: [0.8, 0.2, -0.3] })
+        palm(p)
+      },
+    },
+    stand: {
+      upper(p) {
+        p.b.head.rotation.set(-0.06, 0.5 * Math.sin(p.t * 0.33) * (1 - p.r.talk), 0.06 * Math.sin(p.t * 0.5))
+        p.b.elR.rotation.x = -0.35
+        p.b.shR.rotation.z = -0.1
+        palm(p)
+      },
+    },
   },
   props: (p) => orient(p, 'brush', [0.15, 0.35, 1], [0, 1, 0]),
 }

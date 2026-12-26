@@ -8,8 +8,9 @@ import { keeper } from './keeper'
 import { caretaker } from './caretaker'
 import { musician } from './musician'
 import { apprentice, artist, fisherman, herbalist, maiden, merchant, monk, storyteller, warrior } from './folk'
-export { animateNpcMotion, isolateNpcMaterials, setNpcDetail, setNpcHidden, type NpcMotion, type NpcRig } from './rig'
+export { animateNpcMotion, isolateNpcMaterials, setNpcAct, setNpcDetail, setNpcHidden, type NpcMotion, type NpcRig } from './rig'
 export { updateNpcRim } from './materials'
+export { actOf } from './acts'
 const build = (d: CharacterDef) => (islander = false) => makeRig(d, islander)
 
 export const buildResident = build(villager)

@@ -246,6 +246,9 @@ export function surfaceAt(x: number, z: number, yMax: number): Ground {
   return { h: best, kind, deep: !!L && waterY(L) - best > 0.2 }
 }
 
+/** The cylinder that keeps the explorer off one of the islanders; it moves with them. */
+export const npcSolid = (id: string) => world().solids.find((o): o is Circle => o.k === 'c' && o.npcId === id)!
+
 /** Is the (x, z) column within `r` of the open sky beyond either island? (used for the safe-spot memory) */
 export function nearEdge(x: number, z: number, r: number) {
   return LEVELS.every((L) => radialT(L, x + r, z) > 0.97 || radialT(L, x - r, z) > 0.97 || radialT(L, x, z + r) > 0.97 || radialT(L, x, z - r) > 0.97)

@@ -23,6 +23,11 @@ export interface NpcRig {
   /** footwear height under the sole */
   lift: number
   def: CharacterDef
+  /** what the inhabitant is doing (undefined = the character's own idle), eased in from the pose before it */
+  act?: Act
+  /** 1 → 0 while that change blends */
+  fade: number
+  from: Float32Array
   /** full-detail surfaces, and the one-draw stand-in (islanders only) that also casts the shadow */
   near: THREE.SkinnedMesh[]
   far?: THREE.SkinnedMesh
@@ -41,12 +46,25 @@ export interface Pose {
   speed: number
 }
 export interface Swing { bone: string; rest: number; gain: number; max?: number; wind?: number; phase?: number; side?: number }
+/** A thing to do on the spot; whatever is left out falls back to the character's idle. */
+export interface Act {
+  upper?: (p: Pose) => void
+  /** seated and kneeling legs, run after the standing ones */
+  legs?: (p: Pose) => void
+  props?: (p: Pose, moveW: number) => void
+  /** down on the ground or a seat: only the head turns to a visitor */
+  low?: boolean
+}
 export interface CharacterDef {
   id: string
   scale?: number
   phaseOffset: number
   build: (m: Model) => number // returns footwear lift
   idle: (p: Pose) => void
+  /** legs of an idle that is not standing */
+  legs?: (p: Pose) => void
+  /** this character's own activities, by name (shared ones are in acts.ts) */
+  acts?: Record<string, Act>
   /** upper body while moving; the shared arm swing runs first */
   move?: (p: Pose) => void
   /** after hands are final: place held props */
@@ -118,13 +136,21 @@ export function makeRig(def: CharacterDef, islander = false): NpcRig {
   }
   root.scale.setScalar(def.scale ?? 1)
   const rig: NpcRig = {
-    id: def.id, root, bones, phaseOffset: def.phaseOffset, phase: 0, land: 0, air: 0, turn: 0, talk: 0, look: 0, lift, def, near, far,
+    id: def.id, root, bones, phaseOffset: def.phaseOffset, phase: 0, land: 0, air: 0, turn: 0, talk: 0, look: 0, lift, def, near, far, fade: 0, from: new Float32Array(list.length * 7),
     animate: (r, t) => pose(r, { speed: 0, grounded: true, vy: 0, yawRate: 0, t }, 0, t),
   }
   rig.animate(rig, def.phaseOffset)
   return rig
 }
 
+/** Start another activity, easing over from however the body is held now. */
+export function setNpcAct(r: NpcRig, act: Act | undefined) {
+  if (act === r.act) return
+  r.act = act
+  r.fade = 1
+  let i = 0
+  for (const n in r.bones) (r.bones[n].quaternion.toArray(r.from, i), r.bones[n].position.toArray(r.from, i + 4), (i += 7))
+}
 export function setNpcDetail(r: NpcRig, close: boolean) {
   if (!r.far || r.near[0].visible === close) return
   for (const o of r.near) o.visible = close
@@ -241,6 +267,7 @@ const snap = UPPER.map(() => new THREE.Quaternion())
 export function animateNpcMotion(r: NpcRig, s: NpcMotion, dt: number) {
   const k = (rate: number) => 1 - Math.exp(-rate * dt), run = smoothstep(2.3, 4.4, s.speed)
   const stride = mix(1.4, 2.4, run) * (r.def.scale ?? 1) * (r.def.stride ?? 1) * lunge(s.speed)
+  r.fade = Math.max(0, r.fade - dt / 0.9)
   if (s.grounded) r.phase += (s.speed / stride) * Math.PI * 2 * dt
   r.air = mix(r.air, s.grounded ? 0 : 1, k(s.grounded ? 18 : 10))
   r.land *= Math.exp(-dt * 6)
@@ -263,7 +290,7 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
     b.chest.rotation.x = stoop * 0.45
     b.neck.rotation.x = -stoop * 0.35
     b.head.rotation.x = -stoop * 0.4
-    def.idle(p)
+    ;(r.act?.upper ?? def.idle)(p)
     if (r.talk > 0) {
       b.head.rotation.y = mix(b.head.rotation.y, r.look, r.talk)
       b.head.rotation.x += r.talk * (0.035 * Math.sin(t * 3.1) + 0.025 * Math.sin(t * 5.3))
@@ -326,15 +353,22 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
     b.shR.rotation.z -= a * mix(0.22, 0.5, fall) * (def.move ? 0.35 : 1)
   }
 
+  if (w < 0.5) (r.act ? r.act.legs : def.legs)?.(p)
+
   // ---- hanging sleeves drop with gravity whatever the forearm does
   for (const K of ['L', 'R']) {
     const e = boneMatrix(b['el' + K], M4).elements, down = THREE.MathUtils.clamp(e[5], -0.4, 1), fwd = e[6]
     b['sl' + K].rotation.set(-0.95 * Math.max(0, down) * (1 - 0.35 * Math.abs(fwd)) + Math.min(0.35, s.speed * 0.05) + Math.sin(t * 1.7 + ph) * 0.03, 0, 0)
   }
-  def.props?.(p, w)
+  ;(r.act?.props ?? def.props)?.(p, w)
   for (const c of def.swing ?? []) {
     const wind = (Math.sin(t * 1.9 + (c.phase ?? 0)) * 0.6 + Math.sin(t * 4.3 + (c.phase ?? 0) * 2) * 0.4) * (c.wind ?? 0.03) * (1 + s.speed * 0.35)
     b[c.bone].rotation.x = c.rest + Math.min(c.max ?? 0.9, (s.speed * 0.16 + a * 0.4) * c.gain) + wind + w * Math.sin(ph * 2 + (c.phase ?? 0)) * 0.05 * c.gain
     b[c.bone].rotation.z = (c.side ?? 0) + THREE.MathUtils.clamp(s.yawRate * 0.05, -0.2, 0.2) * c.gain + wind * 0.5
+  }
+  if (r.fade > 0) {
+    const k = smoothstep(0, 1, r.fade)
+    let i = 0
+    for (const n in b) (b[n].quaternion.slerp(Q.fromArray(r.from, i), k), b[n].position.lerp(E.fromArray(r.from, i + 4), k), (i += 7))
   }
 }

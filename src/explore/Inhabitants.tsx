@@ -1,12 +1,13 @@
 // Places and animates everyone who lives on Yūgen's islands.
 // Each character stands on its true surface (terrain or elevated wooden deck) with collision proxies
-// exported to collision.ts so the playable Samurai walks naturally around them.
+// exported to collision.ts so the playable Samurai walks naturally around them. What they do all day is in routines.ts.
 import * as THREE from 'three'
 import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { bil, dl, gtl, gvl, heightAt, hl, hml, ml, mnl, sl, sml, vl, greatTree, mountain } from '../scene/world'
 import {
   buildApprentice, buildArtist, buildFisherman, buildHerbalist, buildMaiden, buildMerchant, buildMonk, buildStoryteller, buildWarrior,
+  animateNpcMotion,
   buildCaretaker,
   buildMountainKeeper,
   buildOldMaster,
@@ -18,8 +19,9 @@ import {
   updateNpcRim,
   type NpcRig,
 } from './npcs'
-import { surfaceAt } from './collision'
+import { npcSolid, surfaceAt } from './collision'
 import { talk } from './people'
+import { isLow, live, makeLife, pinFurniture, type Life } from './routines'
 import { explore, player } from './store'
 
 export interface NpcPlacement {
@@ -31,8 +33,6 @@ export interface NpcPlacement {
   yMax?: number
   yaw: number
   r: number
-  /** seated or busy: only the head turns in conversation */
-  settled?: boolean
   build: (islander?: boolean) => NpcRig
 }
 
@@ -82,19 +82,21 @@ export const NPC_PLACEMENTS: NpcPlacement[] = [
   // Great Tree Village — herbalist among the ground growth
   at(gtl(5.4, 10.5), { id: 'herbalist', yMax: 1, yaw: 0.2, r: 0.36, build: buildHerbalist }),
   // Hollow Mountain City — storyteller on his stool by the fountain
-  at(hml(-0.61, 2.95), { id: 'storyteller', yMax: 1, yaw: -1.2, r: 0.5, settled: true, build: buildStoryteller }),
+  at(hml(-0.61, 2.95), { id: 'storyteller', yMax: 1, yaw: -1.2, r: 0.5, build: buildStoryteller }),
   // Lower Island — fisherman at the waterfall pool
-  at([4.97, 12.01], { id: 'fisherman', yMax: -4, yaw: -1.34, r: 0.5, settled: true, build: buildFisherman }),
+  at([4.97, 12.01], { id: 'fisherman', yMax: -4, yaw: -1.34, r: 0.5, build: buildFisherman }),
   // Celestial Arena — the reigning champion on the summit paving
   at(sml(4.6, 14.6), { id: 'warrior', yMax: 14, yaw: 0.3, r: 0.36, build: buildWarrior }),
   // Mountain River — painter on the observation terrace (deck height, past the rim), easel toward the view
-  at([-70.0, -24.41], { id: 'artist', y: -0.01, yaw: -0.8, r: 0.5, settled: true, build: buildArtist }),
+  at([-70.0, -24.41], { id: 'artist', y: -0.01, yaw: -0.8, r: 0.5, build: buildArtist }),
 ]
 
 /** The rigs standing on the islands (the dialogue panel measures distance to them). */
 export const islanders: NpcRig[] = []
 
 const NEAR2 = 14 * 14, MOVE2 = 34 * 34, HIDE2 = 75 * 75
+const NOTICE2 = 2.4 * 2.4 // just inside the reach of a conversation
+const PATIENCE = 9 // seconds before work goes on under a silent visitor's eyes
 const PORTRAIT = 9 // layer seen only by the portrait camera
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 
@@ -112,32 +114,48 @@ export function Inhabitants() {
     islanders.splice(0, Infinity, ...npcs)
     if (import.meta.env.DEV) Object.assign(window, { islanders })
   }, [npcs])
-  const view = useMemo(() => ({ m: new THREE.Matrix4(), f: new THREE.Frustum(), s: new THREE.Sphere() }), [])
+  const lives = useMemo(() => npcs.map((r) => ({ ...makeLife(r, r.root.position.y), waited: 0, skipped: 0 })), [npcs])
+  useLayoutEffect(() => { if (import.meta.env.DEV) Object.assign(window, { lives }) }, [lives])
+  const view = useMemo(() => ({ m: new THREE.Matrix4(), f: new THREE.Frustum(), s: new THREE.Sphere(), frame: 0 }), [])
 
   useFrame(({ clock, camera, gl, scene }, dt) => {
-    const t = clock.elapsedTime
+    const t = clock.elapsedTime, frame = ++view.frame
     updateNpcRim()
     view.f.setFromProjectionMatrix(view.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     npcs.forEach((r, i) => {
-      const p = NPC_PLACEMENTS[i], d2 = camera.position.distanceToSquared(r.root.position), talking = talk.id === r.id
-      r.root.visible = explore.character !== r.id && d2 < HIDE2
-      if (!r.root.visible) return
+      if (!(r.root.visible = explore.character !== r.id)) return
+      const l = lives[i], pos = r.root.position, d2 = camera.position.distanceToSquared(pos), talking = talk.id === r.id
+      view.s.center.copy(pos)
+      view.s.radius = 3
+      const seen = d2 < HIDE2 && view.f.intersectsSphere(view.s)
+      const px = player.pos.x - pos.x, pz = player.pos.z - pos.z
+      const close = talking || (explore.mode !== 'free' && px * px + pz * pz < NOTICE2 && Math.abs(player.pos.y - pos.y) < 1.5)
+      l.waited = close && !talking ? l.waited + dt : 0
+      const heed = talking || (close && (l.waited < PATIENCE || l.doing !== 'spot'))
+      live(l, Math.min(dt, 0.1), !seen && d2 > MOVE2, close)
+      follow(l)
+      if (!(r.root.visible = d2 < HIDE2)) return
       setNpcDetail(r, talking || d2 < NEAR2 * (r.near[0].visible ? 1.15 : 1))
-      // turn to whoever is speaking, and back to work afterwards
-      if (talking || r.talk > 0) {
-        r.talk = THREE.MathUtils.damp(r.talk, talking ? 1 : 0, 5, dt)
-        if (!talking && r.talk < 0.01) r.talk = 0
-        const toPlayer = Math.atan2(player.pos.x - p.x, player.pos.z - p.z)
-        if (p.settled) r.look = THREE.MathUtils.clamp(turnTo(p.yaw, toPlayer), -1.05, 1.05)
+      // turn to whoever comes up, and back to work afterwards
+      if (heed || r.talk > 0) {
+        r.talk = THREE.MathUtils.damp(r.talk, heed ? 1 : 0, 5, dt)
+        if (!heed && r.talk < 0.01) r.talk = 0
+        const toPlayer = Math.atan2(px, pz)
+        if (isLow(l)) r.look = THREE.MathUtils.clamp(turnTo(r.root.rotation.y, toPlayer), -1.05, 1.05)
         else {
           r.look = 0
-          r.root.rotation.y = r.talk ? r.root.rotation.y + turnTo(r.root.rotation.y, talking ? toPlayer : p.yaw) * (1 - Math.exp(-5 * dt)) : p.yaw
+          if (heed || l.doing === 'spot') r.root.rotation.y = r.talk ? r.root.rotation.y + turnTo(r.root.rotation.y, heed ? toPlayer : l.yaw) * (1 - Math.exp(-5 * dt)) : l.yaw
         }
       }
-      // beyond this a breath or a glance is under a pixel; off screen nobody sees it
-      view.s.center.copy(r.root.position)
-      view.s.radius = 3
-      if (d2 < MOVE2 && view.f.intersectsSphere(view.s)) r.animate(r, t + r.phaseOffset)
+      // off screen nobody sees it; far off a breath is under a pixel, and a stride reads well at a third of the frames
+      l.skipped += dt
+      const busy = l.speed > 0 || r.fade > 0
+      if (l.stale || (seen && (d2 < MOVE2 || (busy && (frame + i) % 3 === 0)))) {
+        animateNpcMotion(r, { speed: l.speed, grounded: true, vy: 0, yawRate: l.yawRate, t }, Math.min(l.skipped, 0.1))
+        pinFurniture(l)
+        l.skipped = 0
+        l.stale = false
+      }
       if (talking && talk.portrait && r.talk > 0.6) {
         portrait(gl, scene, r, talk.portrait)
         talk.portrait = null
@@ -152,6 +170,15 @@ export function Inhabitants() {
       ))}
     </group>
   )
+}
+
+/** Keep the collision cylinder under its owner. */
+function follow(l: Life) {
+  const s = (l.solid ??= npcSolid(l.rig.id)), p = l.rig.root.position
+  s.x = p.x
+  s.z = p.z
+  s.y0 = p.y - 0.3
+  s.y1 = p.y + 1.8
 }
 
 /** One still of the speaker for the dialogue panel, drawn with the world's own lights so no shader is compiled for it. */
