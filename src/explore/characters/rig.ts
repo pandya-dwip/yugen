@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { detail, J, mix, Model, smoothstep, type Baked, type V3 } from './kit'
 import { getMaterials } from './materials'
+import { lunge } from '../samurai'
 
 export interface NpcMotion { speed: number; grounded: boolean; vy: number; yawRate: number; t: number }
 export interface NpcRig {
@@ -239,7 +240,7 @@ const snap = UPPER.map(() => new THREE.Quaternion())
 
 export function animateNpcMotion(r: NpcRig, s: NpcMotion, dt: number) {
   const k = (rate: number) => 1 - Math.exp(-rate * dt), run = smoothstep(2.3, 4.4, s.speed)
-  const stride = mix(1.4, 2.4, run) * (r.def.scale ?? 1) * (r.def.stride ?? 1)
+  const stride = mix(1.4, 2.4, run) * (r.def.scale ?? 1) * (r.def.stride ?? 1) * lunge(s.speed)
   if (s.grounded) r.phase += (s.speed / stride) * Math.PI * 2 * dt
   r.air = mix(r.air, s.grounded ? 0 : 1, k(s.grounded ? 18 : 10))
   r.land *= Math.exp(-dt * 6)

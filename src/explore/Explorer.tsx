@@ -36,6 +36,10 @@ const NPC_BUILDERS: Record<Exclude<CharacterId, 'samurai'>, () => NpcRig> = {
 
 const GRAVITY = 19
 const JUMP_V = 6.4
+// Z: a short burst (m/s, s), then a breath before the next one
+const SPRINT = 10.8
+const SPRINT_TIME = 1.5
+const BREATH = 1
 const STEP_UP = 0.5
 const STEP_DOWN = 0.62
 const SENS = 0.001
@@ -76,7 +80,9 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       x: SPAWN.x, z: SPAWN.z, y: g.h, renderY: g.h, vx: 0, vz: 0, vy: 0, grounded: true, ground: g as Ground,
       yaw: SPAWN.yaw, camYaw: SPAWN.yaw, pitch: 0.3, zoom: 4.6, zoomS: 4.6, camDist: 4.6, pivot: new THREE.Vector3(SPAWN.x, g.h + 1.5, SPAWN.z),
       mode: 'free' as CamMode, trans: 1, transDur: 0.9, from: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 42 },
-      keys: new Set<string>(), lookX: 0, lookY: 0, dragging: false, jumpAt: -9, airT: 0,
+      keys: new Set<string>(), lookX: 0, lookY: 0, dragging: false, jumpAt: -9, airT: 0, airJump: false,
+      /** seconds left of the sprint, then of the breath after it */
+      sprint: 0, breath: 0,
       safe: { x: SPAWN.x, z: SPAWN.z }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number },
       prevYaw: SPAWN.yaw, speed: 0,
       // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
@@ -97,6 +103,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       if (GAME_KEYS.has(e.code)) e.preventDefault()
       if (explore.mode !== 'free') {
         if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
+        if (e.code === 'KeyZ' && !e.repeat && st.breath <= 0 && st.sprint <= 0 && st.speed > 0.25) st.sprint = SPRINT_TIME
         if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
       }
       st.keys.add(e.code)
@@ -284,7 +291,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const sy = Math.sin(st.camYaw), cy = Math.cos(st.camYaw)
     let wx = sy * fwd - cy * side, wz = cy * fwd + sy * side
     const wl = Math.hypot(wx, wz)
-    const target = wl > 0 ? (running ? RUN : WALK) / wl : 0
+    if (st.sprint > 0) {
+      st.sprint = wl > 0 ? st.sprint - dt : 0 // stopping ends it early
+      if (st.sprint <= 0) st.breath = BREATH
+    } else st.breath -= dt
+    const target = wl > 0 ? (st.sprint > 0 ? SPRINT : running ? RUN : WALK) / wl : 0
     wx *= target
     wz *= target
     const acc = st.grounded ? (wl > 0 ? 9 : 11) : 1.6
@@ -319,8 +330,9 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
 
     // ---- vertical: jump (buffered), gravity, landing
     const nowS = performance.now() / 1000
-    if (st.grounded && input && nowS - st.jumpAt < 0.15) {
+    if ((st.grounded || st.airJump) && input && nowS - st.jumpAt < 0.15) {
       st.jumpAt = -9
+      st.airJump = st.grounded // one more is allowed before landing
       st.grounded = false
       st.vy = JUMP_V
     }
@@ -329,6 +341,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       if (g.h < st.y - STEP_DOWN) st.grounded = false
       else (st.y = g.h), (st.ground = g)
       st.airT = 0
+      if (st.grounded) st.airJump = true
     }
     if (!st.grounded) {
       const prevY = st.y

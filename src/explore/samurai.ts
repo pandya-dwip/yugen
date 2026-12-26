@@ -1341,15 +1341,17 @@ export interface MotionState {
   t: number
 }
 
-export const WALK = 2.0
-export const RUN = 4.8
+export const WALK = 2.4
+export const RUN = 7.2
+/** Past a natural run the steps get longer rather than ever quicker. */
+export const lunge = (speed: number) => Math.max(1, speed / 4.8) ** 0.6
 const ease = (a: number, b: number, k: number) => a + (b - a) * k
 
 /** Pose the rig for this frame. Pure procedural blend of idle / gait / airborne / landing layers. */
 export function animateSamurai(r: SamuraiRig, s: MotionState, dt: number) {
   const k = (rate: number) => 1 - Math.exp(-rate * dt)
-  const runW = THREE.MathUtils.smoothstep(s.speed, WALK + 0.3, RUN - 0.4)
-  const stride = ease(1.45, 2.5, runW)
+  const runW = THREE.MathUtils.smoothstep(s.speed, 2.3, 4.4)
+  const stride = ease(1.45, 2.5, runW) * lunge(s.speed)
   if (s.grounded) r.phase += (s.speed / stride) * Math.PI * 2 * dt
   const moveW = THREE.MathUtils.smoothstep(s.speed, 0.05, 0.9)
   r.air = ease(r.air, s.grounded ? 0 : 1, k(s.grounded ? 18 : 10))
