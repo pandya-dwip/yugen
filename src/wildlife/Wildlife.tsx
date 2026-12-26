@@ -13,7 +13,7 @@ import { Koi } from './koi'
 import { getWild, subscribeWild } from './store'
 
 /** level, centre of the home range (from the level's centre), radius, head count */
-const HERDS: [Level, number, number, number, number][] = [[greatTree, -4, -12, 10, 5], [mountain, -10, 18, 11, 4], [mountain, 23, 5, 9, 3], [hollow, -13, 5, 12, 3], [sanctuary, -3, -2, 11, 3]]
+const HERDS: [Level, number, number, number, number][] = [[greatTree, -4, -12, 10, 5], [mountain, -10, 18, 11, 4], [mountain, 23, 5, 9, 3], [hollow, 1, 0, 8, 3], [hollow, -14, 13, 9, 3], [sanctuary, -3, -2, 11, 3]]
 const PONDS: [Level, number][] = [[upper, 5], [mansion, 7], [sanctuary, 6], [greatTree, 8], [village, 5], [hamlet, 3], [grandVillage, 4], [hollow, 3], [battle, 6]]
 
 export function Wildlife() {

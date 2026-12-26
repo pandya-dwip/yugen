@@ -1,18 +1,20 @@
 // Where animals may go. On land: a handful of checked spots per herd joined by checked straight walks, so an animal never
 // needs a path search or collision test while moving. In water: a small depth map of each pond.
-import { pushOut } from '../explore/collision'
+import { pushOut, surfaceAt } from '../explore/collision'
 import { ROUTINES } from '../explore/routines'
 import { NPC_PLACEMENTS } from '../explore/Inhabitants'
-import { heightAt, isFree, pondDist, steepness, waterY, type Level, type V2 } from '../scene/world'
+import { heightAt, isFree, pondDist, radialT, steepness, streamDist, waterY, type Level, type V2 } from '../scene/world'
 import { rng } from '../lib/noise'
 
 export interface Node { x: number; z: number; to: number[]; /** animal standing here or on its way */ by: number }
 
-/** open lawn: no water, path, building, prop or steep slope within reach of the body */
+/** Open ground: no water, building, prop, rim or steep slope within reach of the body. Paths may be crossed. */
 function clear(L: Level, x: number, z: number) {
-  if (!isFree(L, x, z, 0.8) || steepness(L, x, z) > 0.55) return false
-  const p = { x, z }
-  pushOut(p, heightAt(L, x, z), 1.2, 0.5)
+  if (radialT(L, x, z) > 0.92 || steepness(L, x, z) > 0.55) return false
+  if ([L, ...(L.basins ?? [])].some((w) => pondDist(w, x, z) < 1.2 || streamDist(w, x, z) < w.streamWidth + 0.4)) return false
+  const p = { x, z }, y = heightAt(L, x, z)
+  if (surfaceAt(x, z, Infinity).h > y + 0.1) return false // built over: the hollow city's terraces lie metres above the old ground
+  pushOut(p, y, 1.2, 0.5)
   return Math.hypot(p.x - x, p.z - z) < 0.02
 }
 /** Spots within `R` of a point, each joined to its nearest neighbours by a clear walk; only the largest connected group is kept. */
@@ -22,7 +24,7 @@ export function roam(L: Level, cx: number, cz: number, R: number, want: number, 
   const people = NPC_PLACEMENTS.flatMap((n) => (ROUTINES[n.id]?.trail ?? [[0, 0]]).map(([x, z]): V2 => [n.x + x, n.z + z]))
   for (let i = 0; i < want * 40 && nodes.length < want; i++) {
     const a = r() * 6.283, d = Math.sqrt(r()) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d
-    if (nodes.some((n) => Math.hypot(n.x - x, n.z - z) < 2) || people.some((p) => Math.hypot(p[0] - x, p[1] - z) < 1.8) || !clear(L, x, z)) continue
+    if (nodes.some((n) => Math.hypot(n.x - x, n.z - z) < 2) || people.some((p) => Math.hypot(p[0] - x, p[1] - z) < 1.8) || !isFree(L, x, z, 0.4) || !clear(L, x, z)) continue // nobody stops on a path
     nodes.push({ x, z, to: [], by: -1 })
   }
   nodes.forEach((n, i) => {

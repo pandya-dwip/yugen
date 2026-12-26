@@ -18,7 +18,7 @@ Read this first, then `src/wildlife/`. Stage 1 (performance headroom, koi, deer)
 ### Animals
 | | Where | Count |
 |---|---|---|
-| Sika deer | Great Tree 5, Mountain River 4 + 2, Hollow Mountain 2, Natural Sanctuary (`sanctuary`) 2 | 15 |
+| Sika deer | Great Tree 5, Mountain River 4 + 3, Hollow Mountain 2 (central garden) + 2 (lawn by the entrance), Natural Sanctuary (`sanctuary`) 3 | 19 |
 | Koi | upper, mansion, sanctuary, greatTree, village, hamlet, grandVillage, hollow, battle ponds | 47 |
 
 - Deer: graze, look, stand, walk, rest, alert, run. Mostly graze in the morning and evening, rest at midday and night, walk less in rain. Heads go up at about 9 m; they run at 3.6 m, or 6.5 m if the player is running.
@@ -57,7 +57,7 @@ Read this first, then `src/wildlife/`. Stage 1 (performance headroom, koi, deer)
 - **Not checked:** wildlife in rain, snow and storm by eye; deer at night by eye; the on/off button by clicking.
 
 ### Known limits of stage 1
-- Deer in the Sanctuary, Hollow Mountain and the second Mountain herd have only 3–4 spots, so a chased deer can be cornered and the player can walk up to it.
+- The Hollow Mountain herds and the second Mountain herd have only 3–5 spots, so a chased deer can be cornered and the player can walk up to it. Hollow Mountain's terraces stand 5–18 m above the terrain that `heightAt` returns: check placements there with `surfaceAt`.
 - Deer do not collide with the player.
 - `herd.ts` is written for deer (it imports `deerPose`, `WALK`, `RUN`, `EASE`, `STRIDE`). For foxes, cats and macaques, pass those in as a species object instead of copying the file.
 
