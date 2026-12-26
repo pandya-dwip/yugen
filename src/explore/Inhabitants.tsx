@@ -11,6 +11,7 @@ import {
   buildCaretaker,
   buildMountainKeeper,
   buildOldMaster,
+  buildPrisoner,
   buildPlayfulWanderer,
   buildResident,
   buildRogueNinja,
@@ -19,6 +20,7 @@ import {
   updateNpcRim,
   type NpcRig,
 } from './npcs'
+import { prisonPlacements } from './prison'
 import { npcSolid, surfaceAt } from './collision'
 import { talk } from './people'
 import { isLow, live, makeLife, pinFurniture, type Life } from './routines'
@@ -89,6 +91,8 @@ export const NPC_PLACEMENTS: NpcPlacement[] = [
   at(sml(4.6, 14.6), { id: 'warrior', yMax: 14, yaw: 0.3, r: 0.36, build: buildWarrior }),
   // Mountain River — painter on the observation terrace (deck height, past the rim), easel toward the view
   at([-70.0, -24.41], { id: 'artist', y: -0.01, yaw: -0.8, r: 0.5, build: buildArtist }),
+  // Dragon Hail — the inmates, each in a cell of their own
+  ...prisonPlacements(buildPrisoner),
 ]
 
 /** The rigs standing on the islands (the dialogue panel measures distance to them). */

@@ -97,4 +97,29 @@ export const PEOPLE: Record<string, Person> = {
     name: 'Otoha', jp: '音羽', role: 'Wandering musician', about: 'Collects melodies the way others collect debts.',
     lines: ['Listen... there. Between the water and the leaves, there is a third note. I have been chasing it for days.', 'I am Otoha. Stay for one song. It is short, or it is long. It depends on the wind.'],
   },
+  // the inmates of Dragon Hail
+  bandit: {
+    name: 'Gonzō', jp: '権蔵', role: 'Bandit chief', about: 'Robbed the same mountain road for twenty years and was caught asleep beside it.',
+    lines: ['HEY! You! You are not a guard. Guards have uglier shoes.', "Gonzō, chief of forty men. Thirty-nine of them said they'd come back for me. I count the bars while I wait. Still eleven."],
+  },
+  pickpocket: {
+    name: 'Ochō', jp: 'お蝶', role: 'Pickpocket', about: 'Lifted a magistrate\'s seal, a general\'s purse and, once, a whole wedding cake.',
+    lines: ['A coin for a poor soul? No? Then check your sleeve. ...Ha! Made you look.', "I'm Ochō. I took the warden's keys twice. Trouble is, this door wants two of them, and he has started counting."],
+  },
+  oldInmate: {
+    name: 'Jinbei', jp: '甚兵衛', role: 'Oldest prisoner', about: 'Has been here longer than the roof. Nobody remembers what for, himself included.',
+    lines: ['Mm? A new face. Sit, sit. Oh. You are on the other side. Well, sit there, then.', 'They say the dragon guards us. I have listened to it breathe for forty years. It is not guarding. It is dreaming.'],
+  },
+  smuggler: {
+    name: 'Ren', jp: '蓮', role: 'Smuggler', about: 'Ran medicine past the tax boats. Was fast, until he was not.',
+    lines: ['Is the great chain still up? You walked it? Then it can be walked. ...Forget I said that.', "Name's Ren. It was only medicine. They called it smuggling because I forgot to ask the people who were selling it for ten times as much."],
+  },
+  heretic: {
+    name: 'Dōkan', jp: '道観', role: 'Condemned monk', about: 'Preached one sermon the governor did not like, and declined to shorten it.',
+    lines: ['Peace to you. Forgive me if I do not get up. The floor and I have come to an understanding.', 'They took my beads, my bell and my temple. The silence they left behind is excellent. I would thank them, but they never stay.'],
+  },
+  ronin: {
+    name: 'Shizuma', jp: '静馬', role: 'Disgraced samurai', about: 'Refused an order to burn a village, and gave up his sword at the gate without a word.',
+    lines: ['You carry yourself like someone with a choice ahead. Good. Keep it.', 'I was told to light a fire. I did not. That is the whole story, and I would tell it the same way again.'],
+  },
 }

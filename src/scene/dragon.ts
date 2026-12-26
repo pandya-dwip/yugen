@@ -10,9 +10,9 @@ import { KEEP, TAIL } from './dragonHail'
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const TAU = Math.PI * 2
 const PAL = {
-  back: new THREE.Color('#0f4a4c'), flank: new THREE.Color('#1f8478'), belly: new THREE.Color('#d9b468'), throat: new THREE.Color('#e8c98a'),
-  mane: new THREE.Color('#b3261c'), ember: new THREE.Color('#f0682a'), horn: new THREE.Color('#cdb98f'), hornTip: new THREE.Color('#5a432e'),
-  claw: new THREE.Color('#efe6cf'), gold: new THREE.Color('#d8a23a'), mouth: new THREE.Color('#3a0d10'), tooth: new THREE.Color('#f5efdf'),
+  back: new THREE.Color('#17181c'), flank: new THREE.Color('#3b3e45'), belly: new THREE.Color('#8d9097'), throat: new THREE.Color('#a4a7ad'),
+  mane: new THREE.Color('#24262b'), ember: new THREE.Color('#9a9da5'), horn: new THREE.Color('#b9bbc0'), hornTip: new THREE.Color('#2b2c31'),
+  claw: new THREE.Color('#d6d7da'), gold: new THREE.Color('#b4b7bf'), mouth: new THREE.Color('#1d1213'), tooth: new THREE.Color('#ecebe6'),
 }
 
 // ---------- the skin ----------
@@ -54,7 +54,7 @@ export function skin(mat: THREE.MeshStandardMaterial) {
           normal = normalize(normal + (tS * (along - 0.35) * 0.75 + tA * f.x * (1.0 - past) * 0.7) * seen);
           diffuseColor.rgb *= mix(1.0, (0.42 + 0.58 * edge) * (0.78 + along * 0.5) * (1.0 + keel * 0.35), seen);
           float sheen = fract(sin(dot(vec2(floor(q.x + odd), row), vec2(12.99, 78.23))) * 43758.5);
-          diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.86, 0.95, 1.1), vec3(1.16, 1.08, 0.86), sheen), seen * 0.8);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.86, 0.9), vec3(1.16, 1.15, 1.13), sheen), seen * 0.8);
         }
         #include <normal_fragment_maps>`)
   }

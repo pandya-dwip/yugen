@@ -382,6 +382,7 @@ function cells(k: Kit, n: number, bay: number) {
   k.box(M.jailWall, 0, -0.3, -D / 2 + 0.35, W, H + 0.3, 0.7) // back
   k.box(M.jailWall, 0, H - 0.8, 0.2, W, 0.8, D - 0.4) // lintels and ceiling
   k.box(M.jailFloor, 0, -0.2, 0, W, 0.38, D)
+  k.flat('prison', 0, 0, W / 2, D / 2, 0.18)
   for (let i = 0; i <= n; i++) {
     k.box(M.jailWall, -W / 2 + i * bay, -0.3, 0, 0.9, H + 0.3, D)
     torch(k, -W / 2 + i * bay, 1.9, D / 2)

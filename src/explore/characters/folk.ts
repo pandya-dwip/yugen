@@ -19,7 +19,7 @@ function held(m: Model, name: string, s: number) {
   m.bone(name, s > 0 ? 'haL' : 'haR', G)
   return (mat: MatKey, g: Geo, col: string, ao: [number, number] = [0.85, 1.08]) => m.add(mat, g.at(G), name, col, { ao })
 }
-const seat = (m: Model, pr: Prof, col: string) => m.add('cloth', sweep(pr.rings([1.02, 0.96, 0.9], -0.015).concat([{ p: [0, 0.845, 0], a: 0.13, b: 0.07, b2: 0.085 }, { p: [0, 0.82, 0], a: 0.05, b: 0.03 }]), { seg: 24, sub: 1 }), seatSkin, col)
+export const seat = (m: Model, pr: Prof, col: string) => m.add('cloth', sweep(pr.rings([1.02, 0.96, 0.9], -0.015).concat([{ p: [0, 0.845, 0], a: 0.13, b: 0.07, b2: 0.085 }, { p: [0, 0.82, 0], a: 0.05, b: 0.03 }]), { seg: 24, sub: 1 }), seatSkin, col)
 const hakama = (m: Model, s: number, col: string, lin: string, pat?: [number, string], hem?: string) =>
   m.add('cloth', trouser(s, [[0.985, -0.004], [0.9, 0], [0.7, 0.034], [0.4, 0.06], [0.1, 0.08]], 0.085, { fold: pleats(0.0085, 9, 0.35), foldAmp: 0.01, seg: 27 }), legSkin(s, 0.1), col, { lin, pat, ao: [0.82, 1.05], face: hem ? (_u, v) => (v > 0.96 ? hem : undefined) : undefined })
 /** Cone hat, opening downward, rim at y = 0. */
@@ -36,7 +36,7 @@ function headband(m: Model, h: Head, y: number, w: number, col: string, tails: [
   knot(m, { p: h.at(Math.PI, y - 0.02, off).toArray() as V3, n: [0, 0, -1] }, 0.75, col, 'head', { tails, spread: 0.25 })
 }
 /** Hair falling down the back on two swinging bones. */
-function longHair(m: Model, L: number, col: string, hi: string, seed: number, half = 7) {
+export function longHair(m: Model, L: number, col: string, hi: string, seed: number, half = 7) {
   m.bone('hair', 'head', [0, J.chin + 0.09, -0.09])
   m.bone('hair2', 'hair', [0, J.chin - 0.13, -0.115])
   const sk = (_x: number, y: number): [string, number][] => { const a = smoothstep(J.chin + 0.11, J.chin + 0.05, y), c = smoothstep(J.chin - 0.07, J.chin - 0.19, y); return [['head', 1 - a], ['hair', a * (1 - c)], ['hair2', a * c]] }
@@ -47,7 +47,7 @@ function longHair(m: Model, L: number, col: string, hi: string, seed: number, ha
   }
 }
 const HAIR_SWING = [{ bone: 'hair', rest: 0.16, gain: 0.7, max: 0.75, wind: 0.035 }, { bone: 'hair2', rest: 0.02, gain: 0.3, max: 0.35, wind: 0.05, phase: 1.4 }]
-function moustache(m: Model, h: Head, col: string, L = 1) {
+export function moustache(m: Model, h: Head, col: string, L = 1) {
   for (const s of [-1, 1]) for (let k = 0; k < 2; k++) m.add('hair', lock([h.front(s * 0.003, 0.0655 - k * 0.003, 0.003), h.front(s * 0.017, 0.0615 - k * 0.003, 0.006), h.front(s * 0.03 * L, 0.051 - k * 0.004, 0.006)], [s * 0.35, 0.1, 1], 0.012, 0.008, 0.08, 0.6), 'head', col)
 }
 /** Sitting: hips drop to the seat, thighs forward, soles flat on the ground. Runs after the standing legs. */
@@ -60,7 +60,7 @@ function sit({ b, r }: Pose, spread: number, tuck = 0) {
     b['an' + K].rotation.set(-hip - kn, 0, 0)
   }
 }
-const dressed = (f: Partial<FaceO> & Pick<FaceO, 'skin' | 'shade'>): FaceO => ({ lip: '#b9705c', blush: '#d98a70', blushAmt: 0.25, brow: '#201814', iris: '#3f2a1c', ...f })
+export const dressed = (f: Partial<FaceO> & Pick<FaceO, 'skin' | 'shade'>): FaceO => ({ lip: '#b9705c', blush: '#d98a70', blushAmt: 0.25, brow: '#201814', iris: '#3f2a1c', ...f })
 
 // ---------- 1. Eshin, elderly monk ----------
 /** palms together inside the loop of beads */

@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { clock } from '../env/time'
 import { surfaceAt } from './collision'
+import { PRISON_DAYS } from './prison'
 import { actOf, setNpcAct, type NpcRig } from './npcs'
 
 type P2 = [number, number]
@@ -32,6 +33,7 @@ export interface Routine {
 }
 
 export const ROUTINES: Record<string, Routine> = {
+  ...PRISON_DAYS,
   oldMaster: {
     pace: 0.7,
     trail: [[1.6, 0.4], [0, 0], [0, -1.4], [0.2, -2.6], [0.4, -2.8], [-1, -2.6], [-3, -2.6], [-4.2, -2.4], [-4.6, -4], [-4, -6]],

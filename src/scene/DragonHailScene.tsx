@@ -128,7 +128,7 @@ function buildDragon() {
       }`,
   })
   const globe = new THREE.SphereGeometry(1, 18, 12), lidGeo = new THREE.SphereGeometry(1.1, 16, 7, 0, TAU, 0, Math.PI / 2)
-  const lidMat = new THREE.MeshStandardMaterial({ color: '#12514f', roughness: 0.5, side: THREE.DoubleSide }), lids: THREE.Object3D[] = []
+  const lidMat = new THREE.MeshStandardMaterial({ color: '#1b1c20', roughness: 0.5, side: THREE.DoubleSide }), lids: THREE.Object3D[] = []
   for (const s of [-1, 1]) {
     const eye = new THREE.Group()
     eye.position.set(s * EYE.x, EYE.y, EYE.z)

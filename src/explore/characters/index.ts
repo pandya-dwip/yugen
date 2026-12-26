@@ -7,6 +7,7 @@ import { wanderer } from './wanderer'
 import { keeper } from './keeper'
 import { caretaker } from './caretaker'
 import { musician } from './musician'
+import { PRISONERS } from './prisoners'
 import { apprentice, artist, fisherman, herbalist, maiden, merchant, monk, storyteller, warrior } from './folk'
 export { animateNpcMotion, isolateNpcMaterials, setNpcAct, setNpcDetail, setNpcHidden, type NpcMotion, type NpcRig } from './rig'
 export { updateNpcRim } from './materials'
@@ -14,8 +15,9 @@ export { actOf } from './acts'
 const build = (d: CharacterDef) => (islander = false) => makeRig(d, islander)
 
 /** everyone, for the workers that model them ahead of time */
-export const DEFS: CharacterDef[] = [villager, oldMaster, ninja, wanderer, keeper, caretaker, musician, monk, merchant, maiden, apprentice, herbalist, storyteller, fisherman, warrior, artist]
+export const DEFS: CharacterDef[] = [villager, oldMaster, ninja, wanderer, keeper, caretaker, musician, monk, merchant, maiden, apprentice, herbalist, storyteller, fisherman, warrior, artist, ...PRISONERS]
 
+export const buildPrisoner = (id: string) => build(PRISONERS.find((d) => d.id === id)!)
 export const buildResident = build(villager)
 export const buildOldMaster = build(oldMaster)
 export const buildRogueNinja = build(ninja)

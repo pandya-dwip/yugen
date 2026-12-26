@@ -44,7 +44,9 @@ const STEP_UP = 0.5
 const STEP_DOWN = 0.62
 const SENS = 0.001
 const FOV: Record<CamMode, number> = { free: 42, third: 50, first: 66 }
-const PITCH: Record<'third' | 'first', [number, number]> = { third: [-0.45, 1.25], first: [-1.35, 1.35] }
+/** straight up; and in third person the camera itself never sinks lower behind the character than this, it only tilts on */
+const ZENITH = Math.PI / 2 - 0.001, ORBIT_LOW = -0.45
+const PITCH: Record<'third' | 'first', [number, number]> = { third: [-ZENITH, 1.25], first: [-ZENITH, 1.35] }
 const FREE_SPEED = 14
 const FREE_BOOST = 32
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE'])
@@ -415,8 +417,6 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     let hidden = false
     if (exploring) {
       const desired = st.tmpV, q = st.tmpQ
-      const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch)
-      const lx = Math.sin(st.camYaw) * cp, ly = -sp, lz = Math.cos(st.camYaw) * cp
       lookQuat(st.camYaw, st.pitch, q)
       if (st.mode === 'third') {
         st.pivot.x += (st.x - st.pivot.x) * k(14)
@@ -424,9 +424,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         st.pivot.y += (st.renderY + 1.5 - st.pivot.y) * k(st.grounded ? 10 : 6)
         st.zoomS += (st.zoom - st.zoomS) * k(8)
         // pull in when something blocks the view, ease back out when it clears
-        const free = cameraRay(st.pivot.x, st.pivot.y, st.pivot.z, -lx, -ly, -lz, st.zoomS)
+        const op = Math.max(st.pitch, ORBIT_LOW), ox = Math.sin(st.camYaw) * Math.cos(op), oy = -Math.sin(op), oz = Math.cos(st.camYaw) * Math.cos(op)
+        const free = cameraRay(st.pivot.x, st.pivot.y, st.pivot.z, -ox, -oy, -oz, st.zoomS)
         st.camDist += (free - st.camDist) * k(free < st.camDist ? 30 : 3.5)
-        desired.set(st.pivot.x - lx * st.camDist, st.pivot.y - ly * st.camDist, st.pivot.z - lz * st.camDist)
+        desired.set(st.pivot.x - ox * st.camDist, st.pivot.y - oy * st.camDist, st.pivot.z - oz * st.camDist)
         hidden = st.camDist < 0.65
       } else {
         // eye height with a light step bob and the landing dip
