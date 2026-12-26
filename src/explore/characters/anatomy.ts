@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import {
   armSkin, ball, band, block, drape, EYE, fromThree, Geo, J, legSkin, lock, mix, Prof, smoothstep, sweep, torsoSkin, tube,
-  type Model, type Paint, type Ring, type Skin, type SP, type SweepO, type V3,
+  detail, type Model, type Paint, type Ring, type Skin, type SP, type SweepO, type V3,
 } from './kit'
 
 // ---------- Head ----------
@@ -122,6 +122,7 @@ export class Head {
 
   /** Grid over the head between y limits; used for skin, hair caps, masks and hoods. */
   shell(cols: number, ys: (phi: number, v: number) => number, rows: number, off: (phi: number, v: number) => number, bias = 0, shade?: (phi: number, v: number) => number): Geo {
+    if (detail.q < 1) (cols = Math.round(cols * 0.45)), (rows = Math.max(5, Math.round(rows * 0.45)))
     const g = new Geo(), W = cols + 1
     for (let i = 0; i <= rows; i++)
       for (let j = 0; j <= cols; j++) {

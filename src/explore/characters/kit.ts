@@ -10,6 +10,9 @@ export type { MatKey }
 export type V3 = [number, number, number]
 export { rng, smoothstep }
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
+/** Modelling detail: 1 up close; makeRig drops it while it builds the light stand-in used at a distance. */
+export const detail = { q: 1 }
+const lod = (n: number, min: number) => (detail.q === 1 ? n : Math.min(n, Math.max(min, Math.round(n * detail.q))))
 const sgnPow = (v: number, e: number) => Math.sign(v) * Math.pow(Math.abs(v), e)
 
 /** Joint positions of the shared stylised anatomy (individual builds vary girth, posture and overall scale). */
@@ -126,7 +129,7 @@ function samples(rings: Ring[], sub: number, linear?: boolean, loop?: boolean) {
 
 /** Loft a surface through rings. Vertical bodies are authored top → bottom (that makes phi 0 = +z, π/2 = +x). */
 export function sweep(rings: Ring[], o: SweepO = {}): Geo {
-  const seg = o.seg ?? 16, rows = samples(rings, o.sub ?? 3, o.linear, o.loop), H = rows.length
+  const seg0 = o.seg ?? 16, seg = lod(seg0, 3), rows = samples(rings, lod(o.sub ?? 3, 1), o.linear, o.loop), H = rows.length
   const closed = !o.arc && !o.gap
   const g = new Geo(), W = seg + 1
   const P: THREE.Vector3[] = [], shade: number[] = [], Ts: THREE.Vector3[] = [], lens: number[] = []
@@ -169,7 +172,7 @@ export function sweep(rings: Ring[], o: SweepO = {}): Geo {
   // closed tips: share one normal
   for (const i of [0, H - 1]) if (rows[i].a < 1e-4) { const t = Ts[i].clone().multiplyScalar(i ? 1 : -1); for (let j = 0; j <= seg; j++) N[i * W + j].copy(t) }
   N.forEach((n, i) => (n.lengthSq() < 1e-16 ? n.copy(Ts[Math.floor(i / W)]) : n.normalize()))
-  g.column = (j) => Array.from({ length: H }, (_, i) => ({ p: P[i * W + j].toArray() as V3, n: N[i * W + j].toArray() as V3 }))
+  g.column = (at) => { const j = Math.round((at / seg0) * seg); return Array.from({ length: H }, (_, i) => ({ p: P[i * W + j].toArray() as V3, n: N[i * W + j].toArray() as V3 })) }
   const push = (off: number, tag: number) => {
     for (let i = 0; i < H; i++)
       for (let j = 0; j <= seg; j++) {
@@ -251,8 +254,8 @@ export function fromThree(b: THREE.BufferGeometry): Geo {
   g.idx = b.index ? Array.from(b.index.array) : Array.from({ length: p.count }, (_, i) => i)
   return g
 }
-export const ball = (p: V3, r: number | V3, seg = 10, rot: V3 = [0, 0, 0]) => fromThree(new THREE.SphereGeometry(1, seg, Math.max(5, Math.round(seg * 0.7)))).at(p, rot, r)
-export const ringG = (p: V3, r: number, t: number, rot: V3 = [0, 0, 0], arc = Math.PI * 2, s: V3 = [1, 1, 1]) => fromThree(new THREE.TorusGeometry(r, t, 6, 18, arc)).at(p, rot, s)
+export const ball = (p: V3, r: number | V3, seg = 10, rot: V3 = [0, 0, 0]) => fromThree(new THREE.SphereGeometry(1, lod(seg, 5), lod(Math.max(5, Math.round(seg * 0.7)), 4))).at(p, rot, r)
+export const ringG = (p: V3, r: number, t: number, rot: V3 = [0, 0, 0], arc = Math.PI * 2, s: V3 = [1, 1, 1]) => fromThree(new THREE.TorusGeometry(r, t, lod(6, 3), lod(18, 7), arc)).at(p, rot, s)
 /** Bevelled block (w × h × d). */
 export function block(w: number, h: number, d: number, p: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], bev = 0.18): Geo {
   const k = Math.min(w, h, d) * bev, n = 14
@@ -402,12 +405,18 @@ export interface Paint {
   /** woven pattern + its colour */
   pat?: [number, string]
 }
+const extent = (g: Geo) => {
+  let s = 0
+  for (const k of [0, 1, 2]) { let lo = Infinity, hi = -Infinity; for (let i = k; i < g.pos.length; i += 3) { if (g.pos[i] < lo) lo = g.pos[i]; if (g.pos[i] > hi) hi = g.pos[i] } s = Math.max(s, hi - lo) }
+  return s
+}
 export class Model {
   parts: Record<MatKey, THREE.BufferGeometry[]> = Object.fromEntries(MAT_KEYS.map((k) => [k, []])) as never
   bones: BoneDef[] = coreBones()
   bone(name: string, parent: string, p: V3) { this.bones.push({ name, parent, p }) }
 
   add(mat: MatKey, g: Geo, skin: Skin | string, color: string, o: Paint = {}) {
+    if (detail.q < 1 && extent(g) < 0.034) return // buttons, beads, eyes: under a pixel or two out there
     let { pos, nor, uv, par, tag, shade, idx } = g as { pos: number[]; nor: number[]; uv: number[]; par: number[]; tag: number[]; shade: number[]; idx: number[] }
     const faceCol: (string | undefined)[] = []
     if (o.face) {
@@ -466,6 +475,12 @@ export class Model {
     const out: [MatKey, THREE.BufferGeometry][] = []
     for (const k of MAT_KEYS) if (this.parts[k].length) out.push([k, mergeGeometries(this.parts[k], false)!])
     return { meshes: out, bones: this.bones }
+  }
+  /** The whole figure as one geometry for one material: colours only, no woven pattern. */
+  bakeFar() {
+    const all = MAT_KEYS.flatMap((k) => this.parts[k])
+    for (const g of all) g.setAttribute('aPat', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4))
+    return mergeGeometries(all, false)!
   }
 }
 export type Baked = ReturnType<Model['bake']>

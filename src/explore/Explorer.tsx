@@ -200,6 +200,15 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
   }
 
   // ---------- per frame ----------
+  // CameraControls (-1) has just put the parked free camera back; undo that before anything reads the camera
+  // for shadows, detail levels or rain
+  useFrame(() => {
+    if (st.mode === 'free') return
+    camera.position.copy(st.camPos)
+    camera.quaternion.copy(st.camQuat)
+    camera.updateMatrixWorld()
+  }, -0.5)
+
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05), t = clock.elapsedTime
     const k = (rate: number) => 1 - Math.exp(-rate * dt)

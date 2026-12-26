@@ -2,7 +2,7 @@
 // approach as the Samurai), driving skinned surfaces. Feet are grounded by forward kinematics every frame and
 // hands reach props through two-bone IK, so nothing floats, sinks or detaches from what it is holding.
 import * as THREE from 'three'
-import { J, mix, Model, smoothstep, type Baked, type V3 } from './kit'
+import { detail, J, mix, Model, smoothstep, type Baked, type V3 } from './kit'
 import { getMaterials } from './materials'
 
 export interface NpcMotion { speed: number; grounded: boolean; vy: number; yawRate: number; t: number }
@@ -16,9 +16,15 @@ export interface NpcRig {
   land: number
   air: number
   turn: number
+  /** 0–1 while in conversation, and the yaw toward the listener left for the head to cover */
+  talk: number
+  look: number
   /** footwear height under the sole */
   lift: number
   def: CharacterDef
+  /** full-detail surfaces, and the one-draw stand-in (islanders only) that also casts the shadow */
+  near: THREE.SkinnedMesh[]
+  far?: THREE.SkinnedMesh
   /** idle pose for an inhabitant standing on its island */
   animate: (r: NpcRig, t: number) => void
 }
@@ -52,11 +58,14 @@ export interface CharacterDef {
   armSwing?: number
   /** shorter steps for long robes */
   legSwing?: number
+  /** culling radius for those holding long things */
+  bound?: number
 }
 
-const bakes = new Map<string, { baked: Baked; lift: number }>()
+const bakes = new Map<string, { baked: Baked; lift: number; far?: THREE.BufferGeometry }>()
+const FAR_Q = 0.3
 
-export function makeRig(def: CharacterDef): NpcRig {
+export function makeRig(def: CharacterDef, islander = false): NpcRig {
   // geometry is modelled once and shared by the island inhabitant and the playable instance
   let hit = bakes.get(def.id)
   if (!hit) {
@@ -65,7 +74,7 @@ export function makeRig(def: CharacterDef): NpcRig {
   }
   const { baked, lift } = hit, mats = getMaterials().all
   const bones: Record<string, THREE.Bone> = {}, list: THREE.Bone[] = [], inv: THREE.Matrix4[] = [], bind: Record<string, V3> = {}
-  const root = new THREE.Group()
+  const root = new THREE.Group(), near: THREE.SkinnedMesh[] = []
   for (const d of baked.bones) {
     const b = new THREE.Bone(), pp = bind[d.parent] ?? [0, 0, 0]
     b.name = d.name
@@ -77,21 +86,48 @@ export function makeRig(def: CharacterDef): NpcRig {
     ;(d.parent ? bones[d.parent] : root).add(b)
   }
   const skeleton = new THREE.Skeleton(list, inv)
-  for (const [k, g] of baked.meshes) {
-    const mesh = new THREE.SkinnedMesh(g, mats[k])
+  const surface = (g: THREE.BufferGeometry, mat: THREE.Material) => {
+    const mesh = new THREE.SkinnedMesh(g, mat)
     mesh.castShadow = mesh.receiveShadow = true
     // generous fixed bounds: covers staffs, raised arms and jumps without per-frame skinning on the CPU
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.6)
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), def.bound ?? 1.6)
     mesh.bind(skeleton, new THREE.Matrix4())
     root.add(mesh)
+    return mesh
+  }
+  for (const [k, g] of baked.meshes) near.push(surface(g, mats[k]))
+  let far: THREE.SkinnedMesh | undefined
+  if (islander) {
+    if (!hit.far) {
+      detail.q = FAR_Q
+      try {
+        const m = new Model()
+        def.build(m)
+        hit.far = m.bakeFar()
+      } finally {
+        detail.q = 1
+      }
+    }
+    far = surface(hit.far, mats.cloth)
+    const g = hit.far
+    // close up the stand-in only draws into the shadow map
+    far.onBeforeShadow = () => g.setDrawRange(0, Infinity)
+    far.onAfterShadow = () => g.setDrawRange(0, near[0].visible ? 0 : Infinity)
+    for (const o of near) o.castShadow = false
   }
   root.scale.setScalar(def.scale ?? 1)
   const rig: NpcRig = {
-    id: def.id, root, bones, phaseOffset: def.phaseOffset, phase: 0, land: 0, air: 0, turn: 0, lift, def,
+    id: def.id, root, bones, phaseOffset: def.phaseOffset, phase: 0, land: 0, air: 0, turn: 0, talk: 0, look: 0, lift, def, near, far,
     animate: (r, t) => pose(r, { speed: 0, grounded: true, vy: 0, yawRate: 0, t }, 0, t),
   }
   rig.animate(rig, def.phaseOffset)
   return rig
+}
+
+export function setNpcDetail(r: NpcRig, close: boolean) {
+  if (!r.far || r.near[0].visible === close) return
+  for (const o of r.near) o.visible = close
+  r.far.geometry.setDrawRange(0, close ? 0 : Infinity)
 }
 
 /** Own material instances for the playable rig, so first-person hiding never affects the island inhabitants. */
@@ -227,6 +263,10 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
     b.neck.rotation.x = -stoop * 0.35
     b.head.rotation.x = -stoop * 0.4
     def.idle(p)
+    if (r.talk > 0) {
+      b.head.rotation.y = mix(b.head.rotation.y, r.look, r.talk)
+      b.head.rotation.x += r.talk * (0.035 * Math.sin(t * 3.1) + 0.025 * Math.sin(t * 5.3))
+    }
   }
   if (w > 0) {
     if (w < 1) UPPER.forEach((n, i) => (snap[i].copy(b[n].quaternion), b[n].quaternion.identity()))

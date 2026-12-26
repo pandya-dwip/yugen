@@ -193,7 +193,8 @@ export function world() {
   for (const e of expansionBuilds()) solids.push(...e.solids), surfs.push(...e.surfs)
   // NPC inhabitants: soft cylinder collision so the player walks naturally around them
   for (const n of NPC_PLACEMENTS) {
-    const y = n.y !== undefined ? n.y : heightAt(LEVELS.find((L) => radialT(L, n.x, n.z) < 1.0) ?? upper, n.x, n.z)
+    // islands overlap in plan: take the highest ground under the placement's ceiling
+    const y = n.y ?? Math.max(...LEVELS.filter((L) => radialT(L, n.x, n.z) < 1.0).map((L) => heightAt(L, n.x, n.z)).filter((h) => h <= (n.yMax ?? Infinity)))
     solids.push({ k: 'c', x: n.x, z: n.z, r: n.r, y0: y - 0.3, y1: y + 1.8, npcId: n.id })
   }
   return (built = { solids, surfs })

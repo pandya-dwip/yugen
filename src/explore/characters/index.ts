@@ -1,4 +1,4 @@
-// The seven playable characters (besides the Samurai). Each file owns one complete design.
+// The seven playable characters (besides the Samurai), one file each, and the townsfolk in folk.ts.
 import { makeRig, type CharacterDef } from './rig'
 import { villager } from './villager'
 import { oldMaster } from './oldMaster'
@@ -7,9 +7,10 @@ import { wanderer } from './wanderer'
 import { keeper } from './keeper'
 import { caretaker } from './caretaker'
 import { musician } from './musician'
-export { animateNpcMotion, isolateNpcMaterials, setNpcHidden, type NpcMotion, type NpcRig } from './rig'
+import { apprentice, artist, fisherman, herbalist, maiden, merchant, monk, storyteller, warrior } from './folk'
+export { animateNpcMotion, isolateNpcMaterials, setNpcDetail, setNpcHidden, type NpcMotion, type NpcRig } from './rig'
 export { updateNpcRim } from './materials'
-const build = (d: CharacterDef) => () => makeRig(d)
+const build = (d: CharacterDef) => (islander = false) => makeRig(d, islander)
 
 export const buildResident = build(villager)
 export const buildOldMaster = build(oldMaster)
@@ -18,3 +19,12 @@ export const buildPlayfulWanderer = build(wanderer)
 export const buildMountainKeeper = build(keeper)
 export const buildCaretaker = build(caretaker)
 export const buildMusician = build(musician)
+export const buildMonk = build(monk)
+export const buildMerchant = build(merchant)
+export const buildMaiden = build(maiden)
+export const buildApprentice = build(apprentice)
+export const buildHerbalist = build(herbalist)
+export const buildStoryteller = build(storyteller)
+export const buildFisherman = build(fisherman)
+export const buildWarrior = build(warrior)
+export const buildArtist = build(artist)
