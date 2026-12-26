@@ -131,7 +131,7 @@ function Lawn({ items, g, mat }: { items: Inst[]; g: THREE.BufferGeometry; mat: 
     for (const p of patches) {
       const d = Math.max(0, camera.position.distanceTo(p.boundingSphere!.center) - p.boundingSphere!.radius)
       p.visible = d < 95 // past the material's cut-off nothing would show
-      p.count = Math.ceil(p.instanceMatrix.count * Math.min(1, Math.max(0.06, 1.2 - d / 42)))
+      p.count = Math.ceil(p.instanceMatrix.count * Math.min(1, Math.max(0.12, 1.5 - d / 48)))
     }
   })
   return patches.map((p) => <primitive key={p.uuid} object={p} />)

@@ -47,6 +47,8 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
         makeDefault
         minDistance={2.2}
         maxDistance={200}
+        minZoom={1}
+        maxZoom={1}
         minPolarAngle={0.08}
         maxPolarAngle={Math.PI * 0.85}
         smoothTime={0.28}

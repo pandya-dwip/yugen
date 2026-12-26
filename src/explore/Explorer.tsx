@@ -129,6 +129,15 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       e.preventDefault()
       st.zoom = THREE.MathUtils.clamp(st.zoom + e.deltaY * 0.004, 1.6, 9)
     }
+    // a trackpad pinch arrives as ctrl + wheel, which CameraControls would turn into a lens zoom that outlives the mode:
+    // pass it on as a plain wheel, so pinching moves the camera like scrolling does
+    const pinch = (e: WheelEvent) => {
+      if (!e.ctrlKey || e.target !== canvas) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: THREE.MathUtils.clamp(e.deltaY * 6, -120, 120), clientX: e.clientX, clientY: e.clientY, bubbles: true, cancelable: true }))
+    }
+    window.addEventListener('wheel', pinch, { passive: false, capture: true })
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', clear)
@@ -146,6 +155,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       document.removeEventListener('mousemove', move)
       document.removeEventListener('pointerlockchange', lock)
       canvas.removeEventListener('wheel', wheel)
+      window.removeEventListener('wheel', pinch, { capture: true })
     }
   }, [gl, st])
 
