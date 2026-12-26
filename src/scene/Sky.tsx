@@ -8,6 +8,7 @@ import { mergeGeometries, rockGeometry } from '../lib/geometry'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
 import { weather, wu } from '../env/weather'
+import { dragonHail } from './world'
 
 const E = env.u
 
@@ -129,15 +130,21 @@ export function skyMaterial() {
 }
 
 export function SkyDome() {
+  const ref = useRef<THREE.Mesh>(null!)
+  // fixed over the archipelago, until the camera zooms out so far that it would leave the dome: from there it is drawn along
+  useFrame(({ camera }) => {
+    const d = camera.position.length()
+    ref.current.position.copy(camera.position).multiplyScalar(Math.max(0, 1 - 260 / d))
+  })
   return (
-    <mesh material={skyMaterial()} frustumCulled={false} renderOrder={-10}>
+    <mesh ref={ref} material={skyMaterial()} frustumCulled={false} renderOrder={-10}>
       <sphereGeometry args={[500, 48, 24]} />
     </mesh>
   )
 }
 
 const cloudVert = /* glsl */ `
-  uniform float uTime;
+  uniform float uTime; uniform vec3 uHole;
   varying vec2 vUv; varying float vShade; varying vec3 vCW;
   #include <fog_pars_vertex>
   void main(){
@@ -146,6 +153,8 @@ const cloudVert = /* glsl */ `
     float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
     float speed = instanceMatrix[2].x;           // packed drift speed
     c.x = mod(c.x + uTime * speed + 180.0, 360.0) - 180.0;
+    // the cloud sea dips round Dragon Hail, the one island low enough to touch it
+    if (c.y < -25.0) c.y -= 17.0 * smoothstep(uHole.z + 24.0, uHole.z, distance(c.xz, uHole.xy));
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 w = c + right * position.x * sx + up * position.y * sy;
@@ -185,7 +194,7 @@ function Clouds(o: CloudLayer) {
         fog: true,
         uniforms: {
           ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-          uMap: { value: null }, uOpacity: { value: o.opacity },
+          uMap: { value: null }, uOpacity: { value: o.opacity }, uHole: { value: new THREE.Vector3(dragonHail.cx, dragonHail.cz, dragonHail.span + 8) },
           uCloudLit: env.u.uCloudLit, uCloudShade: env.u.uCloudShade, uSunDir: env.u.uSunDir, uKeyColor: env.u.uKeyColor,
         },
         vertexShader: cloudVert,

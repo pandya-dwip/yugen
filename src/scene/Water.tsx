@@ -9,7 +9,7 @@ import { puffTexture, waterNormal } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
 import { wu } from '../env/weather'
-import { battle, BATTLE_FALLS, distToPolyline, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
+import { battle, BATTLE_FALLS, distToPolyline, DRAGON_FALL, dragonHail, greatTree, hamlet, hollow, HOLLOW_FALLS, heightAt, LEVELS, lower, mountain, MOUNTAIN_FALLS, pondDist, radialT, sanctuary, SPRING_FALL, waterfall, waterY, WATER_Y_LOWER, WATER_Y_VILLAGE, WATERFALL_TIME, type Level, type V2 } from './world'
 import { CASCADE, RIVER_FALL } from './village'
 
 const NOISE = /* glsl */ `
@@ -429,7 +429,7 @@ export function Water() {
       <Fall start={SPRING_FALL.start} dir={SPRING_FALL.dir} speed={SPRING_FALL.speed} time={SPRING_FALL.time} w0={0.42} w1={0.7} />
       <Splash x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} r={0.9} />
       <Mist x={SPRING_FALL.land[0]} y={waterY(sanctuary)} z={SPRING_FALL.land[1]} count={30} />
-      {[sanctuary, hamlet, greatTree, mountain].map((L) => {
+      {[sanctuary, hamlet, greatTree, mountain, dragonHail].map((L) => {
         const e = L.stream[L.stream.length - 1], m = L.stream[L.stream.length - 2], d = Math.hypot(e[0] - m[0], e[1] - m[1])
         return <Fall key={L.name} start={[e[0], waterY(L), e[1]]} dir={[(e[0] - m[0]) / d, (e[1] - m[1]) / d]} speed={L === mountain ? 1.8 : 1.2} time={L === mountain ? 2.6 : 2.0} w0={L.streamWidth * 0.9} w1={L.streamWidth * (L === mountain ? 1.7 : 1.5)} fade={1} rate={3.2} />
       })}
@@ -448,6 +448,8 @@ export function Water() {
       {HOLLOW_FALLS.map((f, i) => <Fall key={'hf' + i} start={f.start} dir={f.dir} speed={f.speed} time={f.time} w0={f.w0} w1={f.w1} rate={i ? 3.6 : 4} />)}
       <Splash x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} r={0.7} />
       <Mist x={HOLLOW_FALLS[0].land[0]} y={hollow.topY + 0.12} z={HOLLOW_FALLS[0].land[1]} count={18} spread={0.8} />
+      {/* Dragon Hail: the second stream leaving the front of the island for the clouds */}
+      <Fall start={DRAGON_FALL.start} dir={DRAGON_FALL.dir} speed={1.3} time={2.2} w0={1.2} w1={2.2} fade={1} rate={3.6} />
       {/* Battle Island: twin falls from the Celestial Arena down to the lower field */}
       {BATTLE_FALLS.map((f, i) => <Fall key={'bf' + i} start={f.start} dir={f.dir} speed={f.speed} time={f.time} w0={f.w0} w1={f.w1} rate={4.2} />)}
       {BATTLE_FALLS.map((f, i) => <Splash key={'bs' + i} x={f.land[0]} y={battle.topY - 0.1} z={f.land[1]} r={1.5} />)}

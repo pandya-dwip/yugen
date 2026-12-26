@@ -12,6 +12,7 @@ import { tickWind } from '../lib/wind'
 import { clock, hourDelta, tickClock } from './time'
 import { env, evaluate } from './environment'
 import { fogUniforms } from './heightFog'
+import { dragonHail, WORLD_BOUNDS } from '../scene/world'
 import { applyWeather, tickWeather, weather } from './weather'
 import { tickAudio } from './weatherAudio'
 import { emissives } from '../scene/materials'
@@ -98,6 +99,8 @@ export function LightingController() {
   )
 }
 
+const ALL = new THREE.Box3(new THREE.Vector3(...WORLD_BOUNDS.min), new THREE.Vector3(...WORLD_BOUNDS.max))
+
 /** Distance + height fog, exposure and image-based lighting captured from the live sky. */
 export function AtmosphereController() {
   const { scene, gl } = useThree()
@@ -113,7 +116,7 @@ export function AtmosphereController() {
       ibl.pmrem.dispose()
     }
   }, [scene, ibl])
-  useFrame(({ clock: c }) => {
+  useFrame(({ clock: c, camera }) => {
     const { n } = env
     const fog = scene.fog as THREE.Fog
     fog.color.copy(env.c.fog)
@@ -124,8 +127,14 @@ export function AtmosphereController() {
     const w = weather.cur, thick = Math.min(1, w.fog * 0.85 + w.rain * 0.3 + w.snow * 0.3)
     fog.near *= 1 - 0.85 * thick
     fog.far = Math.max(90, fog.far * (1 - 0.62 * thick))
+    // seen from outside the archipelago, the haze begins further off, so that zooming out never loses the islands
+    const out = ALL.distanceToPoint(camera.position)
+    fog.near += out
+    fog.far += out * (2 - thick)
     const hf = fogUniforms.uHeightFog.value
-    hf.set(n.hfog, -26, -3 + n.hfog * 6, 0.03)
+    // Dragon Hail lies wholly in that layer: looking its way, the air is kept thinner so that it stays readable
+    const low = Math.hypot(camera.position.x - dragonHail.cx, camera.position.y - dragonHail.topY, camera.position.z - dragonHail.cz)
+    hf.set(n.hfog * (1 - 0.8 * THREE.MathUtils.smoothstep(out, 60, 300)) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(low, 120, 200)), -26, -3 + n.hfog * 6, 0.03)
     fogUniforms.uHeightFogColor.value.copy(env.c.fog).lerp(env.c.cloudLit, 0.3)
     gl.toneMappingExposure = n.exposure
     scene.environmentIntensity = n.envI
@@ -148,6 +157,30 @@ export function AtmosphereController() {
 /** HDR render → selective-by-luminance bloom (only lanterns, windows, sun glints exceed the threshold) → tone map. */
 /** true once every shader of the world has been compiled; nothing is drawn before that */
 export const warm = { done: false }
+
+const allCompiled = (gl: THREE.WebGLRenderer) => (gl.info.programs as unknown as { isReady: () => boolean }[]).every((p) => p.isReady())
+
+/** While the world is still being built the graphics card is idle: let it compile the sky and its lighting, the slowest shaders. */
+export function EarlyShaders() {
+  const { gl } = useThree()
+  useEffect(() => {
+    const s = new THREE.Scene(), rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+    s.add(new THREE.Mesh(new THREE.SphereGeometry(1, 4, 2), skyMaterial()))
+    gl.setRenderTarget(rt)
+    gl.compile(s, new THREE.PerspectiveCamera())
+    gl.setRenderTarget(null)
+    gl.getContext().flush() // sent off now, not with the first picture
+    // once it is ready, one small capture brings in the shaders that filter it; they stay for the real one
+    const early = new THREE.PMREMGenerator(gl)
+    const t = setInterval(() => {
+      if (!allCompiled(gl)) return
+      clearInterval(t)
+      early.fromScene(s, 0.02, 0.1, 200, { size: 16 }).dispose()
+    }, 50)
+    return () => clearInterval(t)
+  }, [gl])
+  return null
+}
 
 export function PostFX() {
   const { gl, scene, camera, size } = useThree()
@@ -193,17 +226,30 @@ export function PostFX() {
     if (import.meta.env.DEV) Object.assign(window, { __renderFrame: () => fx.composer.render(), __fx: fx, warm })
     return () => fx.composer.dispose()
   }, [fx])
-  const started = useRef(false)
+  const started = useRef(false), uploads = useRef<THREE.Texture[]>([])
   useFrame((_, dt) => {
     if (!warm.done) {
       // let the driver compile the whole world's shaders side by side instead of one by one inside the first frame
       if (!started.current) {
         started.current = true
         gl.setRenderTarget(fx.composer.readBuffer) // programs depend on the target's colour space
-        const done = () => void (warm.done = true)
-        gl.compileAsync(scene, camera).then(done, done)
+        gl.compile(scene, camera)
+        // the glow's own passes too, which would otherwise be compiled one by one inside the first frame
+        const passes = new THREE.Scene(), { bloom } = fx, quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal') // like the passes' own triangle
+        for (const m of [bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial]) passes.add(new THREE.Mesh(quad, m))
+        gl.compile(passes, camera)
         gl.setRenderTarget(null)
-      }
+        gl.getContext().flush()
+        // meanwhile the textures go up, a few per frame, instead of all with the first picture
+        const maps = new Set<THREE.Texture>()
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material
+          for (const k of Array.isArray(m) ? m : m ? [m] : []) for (const v of Object.values(k)) if ((v as THREE.Texture | null)?.isTexture && (v as THREE.Texture).image) maps.add(v as THREE.Texture)
+        })
+        uploads.current = [...maps]
+      } else if (allCompiled(gl) && !uploads.current.length) warm.done = true
+      for (const t of uploads.current.splice(0, 4)) gl.initTexture(t)
+      gl.getContext().flush()
       return
     }
     // lanterns earn a softer, wider glow at night; daytime bloom is reserved for sun glints

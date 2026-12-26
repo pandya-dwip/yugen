@@ -10,18 +10,24 @@ export { mergeGeometries }
 export function share(g: THREE.BufferGeometry) {
   if (g.index) return g
   const attrs = Object.entries(g.attributes), n = g.attributes.position.count, keep: number[] = [], index = new Uint32Array(n)
+  const arrays = attrs.map(([, a]) => a.array), sizes = attrs.map(([, a]) => a.itemSize), A = attrs.length
   for (let i = 0; i < n; i++) {
     let hit = -1
     for (let k = keep.length - 1; k >= Math.max(0, keep.length - 8) && hit < 0; k--) {
       const j = keep[k]
-      if (attrs.every(([, a]) => { for (let q = 0; q < a.itemSize; q++) if (Math.abs(a.array[i * a.itemSize + q] - a.array[j * a.itemSize + q]) > 1e-4) return false; return true })) hit = k
+      let same = true
+      for (let m = 0; m < A && same; m++) {
+        const arr = arrays[m], s = sizes[m], u = i * s, v = j * s
+        for (let q = 0; q < s; q++) if (Math.abs(arr[u + q] - arr[v + q]) > 1e-4) { same = false; break }
+      }
+      if (same) hit = k
     }
     index[i] = hit < 0 ? keep.push(i) - 1 : hit
   }
   const out = new THREE.BufferGeometry()
   for (const [name, a] of attrs) {
-    const s = a.itemSize, arr = new Float32Array(keep.length * s)
-    keep.forEach((i, j) => { for (let q = 0; q < s; q++) arr[j * s + q] = a.array[i * s + q] })
+    const s = a.itemSize, from = a.array, arr = new Float32Array(keep.length * s)
+    for (let j = 0; j < keep.length; j++) for (let q = 0, i = keep[j] * s; q < s; q++) arr[j * s + q] = from[i + q]
     out.setAttribute(name, new THREE.BufferAttribute(arr, s))
   }
   return out.setIndex(new THREE.BufferAttribute(index, 1))

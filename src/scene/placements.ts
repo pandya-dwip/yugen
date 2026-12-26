@@ -6,6 +6,7 @@ import { DGROVES, DROCKS, DSHRUBS, DTREES } from './districts'
 import { EXP_GROVES, EXP_ROCKS, EXP_SHRUBS, EXP_TREES } from './expansion'
 import { FR_GROVES, FR_ROCKS, FR_SHRUBS, FR_TREES } from './frontier'
 import { AR_GROVES, AR_ROCKS, AR_SHRUBS, AR_TREES } from './arena'
+import { DH_ROCKS, DH_SHRUBS, DH_TREES } from './dragonHail'
 
 export const SAKURA_XZ: [number, number] = [4.6, -2.2]
 
@@ -60,6 +61,7 @@ export const TREES: TreeSpot[] = [
   ...EXP_TREES.map(settle),
   ...FR_TREES.map(settle),
   ...AR_TREES.map(settle),
+  ...DH_TREES.map(settle),
 ]
 
 export const SHRUBS: [Level, number, number, number][] = [
@@ -72,6 +74,7 @@ export const SHRUBS: [Level, number, number, number][] = [
   ...EXP_SHRUBS,
   ...FR_SHRUBS,
   ...AR_SHRUBS,
+  ...DH_SHRUBS,
 ]
 
 export const GROVES: [Level, number, number, number, number][] = [
@@ -121,7 +124,7 @@ export function rockSpots() {
     if (pondDist(village, x, z) < 1.25 || !isFree(village, x, z, 0)) continue
     out.push({ L: village, x, z, s: 0.18 + r() * 0.3, sy: 0.55 + r() * 0.4 })
   }
-  out.push(...DROCKS, ...EXP_ROCKS, ...FR_ROCKS, ...AR_ROCKS)
+  out.push(...DROCKS, ...EXP_ROCKS, ...FR_ROCKS, ...AR_ROCKS, ...DH_ROCKS)
   // accent boulders near the rim and random scatter
   for (const L of LEVELS) {
     let n = 0

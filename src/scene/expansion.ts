@@ -13,13 +13,14 @@ import { mats } from './materials'
 import { buildTree, type Species } from './trees'
 import { distToPolyline, greatTree, groundBlocks, gtl, heightAt, mnl, mountain, MOUNTAIN_FALLS, pondDist, radialT, steepness, type Level, type V2 } from './world'
 import {
-  CYL, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, noren, okiDoro, STAIR_LOG, tsukubai, well,
+  CYL, bench, bridge, fence, gableRoof, gate, hipRoof, covers, kasuga, Kit, koshi, noren, okiDoro, STAIR_LOG, tsukubai, well,
 } from './village'
 import { azumaya, cottage, hangLantern, paved, roofOver, shachi, shoji, site, stepStone } from './districts'
 import { andon, barrels, bucket, eachWall, footing, hedge, layPaths, leafBall, once, polyRoof, potted, railing, strut, timberWalls } from './carpentry'
 import type { TreeKind } from './placements'
 import { frontierBuilds } from './frontier'
 import { arenaBuilds } from './arena'
+import { dragonBuilds } from './dragonHail'
 import { addFeatures } from './features'
 
 type Mat = THREE.Material
@@ -835,7 +836,7 @@ const out = (k: Kit, L: Level) => (addFeatures(k, L), {
   L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds,
 })
 let cached: ReturnType<typeof out>[] | undefined
-export const expansionBuilds = () => (cached ??= [out(greatTreeBuild(), greatTree), out(mountainBuild(), mountain), ...frontierBuilds(), ...arenaBuilds()])
+export const expansionBuilds = () => (cached ??= [out(greatTreeBuild(), greatTree), out(mountainBuild(), mountain), ...frontierBuilds(), ...arenaBuilds(), ...dragonBuilds()])
 export const expansionOf = (L: Level) => expansionBuilds().find((b) => b.L === L)
 
-for (const L of [greatTree, mountain]) groundBlocks.push({ L, fn: (x, z) => expansionOf(L)!.clear.some((b) => inBox(b, x, z)) })
+for (const L of [greatTree, mountain]) groundBlocks.push({ L, fn: covers(() => expansionOf(L)!.clear) })

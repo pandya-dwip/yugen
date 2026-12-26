@@ -83,7 +83,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       keys: new Set<string>(), lookX: 0, lookY: 0, dragging: false, jumpAt: -9, airT: 0, airJump: false,
       /** seconds left of the sprint, then of the breath after it */
       sprint: 0, breath: 0,
-      safe: { x: SPAWN.x, z: SPAWN.z }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number },
+      safe: { x: SPAWN.x, z: SPAWN.z, y: g.h }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number; y: number },
       prevYaw: SPAWN.yaw, speed: 0,
       // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
       camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(),
@@ -209,10 +209,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     cam.updateProjectionMatrix()
   }
 
-  const respawnTo = (x: number, z: number, now: number) => {
+  const respawnTo = (x: number, z: number, y: number, now: number) => {
     if (st.veilAt >= 0) return
     st.veilAt = now
-    st.veilTo = { x, z }
+    st.veilTo = { x, z, y }
     document.body.classList.add('veil-on')
   }
 
@@ -246,6 +246,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       Object.assign(st, { x: h.x, z: h.z, y: h.y, renderY: h.y, vx: 0, vz: 0, vy: 0, grounded: true, ground: surfaceAt(h.x, h.z, h.y + 0.6), yaw: h.yaw, prevYaw: h.yaw, camYaw: h.yaw, airT: 0 })
       st.safe.x = h.x
       st.safe.z = h.z
+      st.safe.y = h.y
       st.pivot.set(h.x, h.y + 1.5, h.z)
       st.camDist = Math.min(st.camDist, 4.6)
       st.trans = 1
@@ -256,6 +257,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       Object.assign(st, { x: s.x, z: s.z, y, renderY: y, vx: 0, vz: 0, vy: 0, grounded: true, ground: surfaceAt(s.x, s.z, y + 0.6), yaw: s.yaw, prevYaw: s.yaw, camYaw: s.yaw, airT: 0 })
       st.safe.x = s.x
       st.safe.z = s.z
+      st.safe.y = y
       st.pivot.set(s.x, y + 1.5, s.z)
       st.camDist = Math.min(st.camDist, 4.6)
       st.trans = 1
@@ -263,10 +265,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     if (explore.req.respawn) {
       explore.req.respawn = false
       const h = homeOf(explore.character)
-      respawnTo(h.x, h.z, t)
+      respawnTo(h.x, h.z, h.y, t)
     }
     if (st.veilAt >= 0 && st.veilTo && t - st.veilAt > 0.5) {
-      const g = surfaceAt(st.veilTo.x, st.veilTo.z, 50)
+      const g = surfaceAt(st.veilTo.x, st.veilTo.z, st.veilTo.y + 0.6)
       Object.assign(st, { x: st.veilTo.x, z: st.veilTo.z, y: g.h, renderY: g.h, vx: 0, vz: 0, vy: 0, grounded: true, ground: g, airT: 0, veilTo: null })
       st.pivot.set(st.x, g.h + 1.5, st.z)
       st.camDist = Math.min(st.camDist, 2)
@@ -366,13 +368,14 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         st.grounded = true
         st.ground = g
       }
-      // fell off the island: catch the explorer before the clouds do
-      if (st.y < -26 || st.airT > 3.2) respawnTo(st.safe.x, st.safe.z, t)
+      // fell off the island: catch the explorer before the clouds do (Dragon Hail lies 27 m lower than the rest)
+      if ((st.y < Math.min(-26, st.safe.y - 22) && g.h === -Infinity) || st.airT > 3.2) respawnTo(st.safe.x, st.safe.z, st.safe.y, t)
     }
     st.renderY = st.grounded ? st.renderY + (st.y - st.renderY) * k(22) : st.y
     // remember a safe spot to return to
     if (st.grounded && !st.ground.deep && t - st.safeAt > 0.3 && !(LEVELS.some((l) => l.name === st.ground.kind) && nearEdge(st.x, st.z, 0.9))) {
       st.safe.x = st.x
+      st.safe.y = st.y
       st.safe.z = st.z
       st.safeAt = t
     }

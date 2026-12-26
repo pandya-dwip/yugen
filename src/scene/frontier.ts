@@ -11,7 +11,7 @@ import { fbm2, fbm3, noise3, rng, smoothstep } from '../lib/noise'
 import { patchRock } from '../lib/rockShader'
 import { mats } from './materials'
 import { grandVillage, groundBlocks, GV, gvl, hml, HM, hollow, HOLLOW, hollowOuter, type Level, type V2 } from './world'
-import { BOX, bench, bridge, fence, gate, inBox, kasuga, Kit, okiDoro, tsukubai, well } from './village'
+import { BOX, bench, bridge, fence, gate, covers, kasuga, Kit, okiDoro, tsukubai, well } from './village'
 import { azumaya, cottage, hangLantern, shachi, site, stepStone, type Cottage } from './districts'
 import { andon, footing, gableRoof, hedge, hipRoof, kanban, layPaths, leafBall, machiya, potted, railing, strut, yukimi, type Machiya } from './carpentry'
 import type { TreeKind } from './placements'
@@ -655,7 +655,7 @@ const out = (k: Kit, L: Level) => (addFeatures(k, L), {
 })
 let cached: ReturnType<typeof out>[] | undefined
 export const frontierBuilds = () => (cached ??= [out(grandVillageBuild(), grandVillage), out(hollowBuild(), hollow)])
-for (const L of [grandVillage, hollow]) groundBlocks.push({ L, fn: (x, z) => frontierBuilds().find((b) => b.L === L)!.clear.some((b) => inBox(b, x, z)) })
+for (const L of [grandVillage, hollow]) groundBlocks.push({ L, fn: covers(() => frontierBuilds().find((b) => b.L === L)!.clear) })
 {
   // nothing grows inside the mountain's foot
   const c = Math.cos(HM.yaw), s = Math.sin(HM.yaw)

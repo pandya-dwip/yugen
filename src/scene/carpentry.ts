@@ -17,9 +17,9 @@ export const once = <T,>(k: string, f: () => T): T => {
 }
 
 // ---------- roofs ----------
-const isTile = (m: Mat) => { const M = mats(); return m === M.roof || m === M.roofBrown || m === M.roofGreen }
+const isTile = (m: Mat) => { const M = mats(); return m === M.roof || m === M.roofBrown || m === M.roofGreen || m === M.roofDark }
 /** the ridge and hip tiles that go with a roof covering */
-export const edgeOf = (m: Mat) => { const M = mats(); return m === M.roofBrown ? M.roofEdgeBrown : m === M.roofGreen ? M.roofEdgeGreen : m === M.roof ? M.roofEdge : M.woodDark }
+export const edgeOf = (m: Mat) => { const M = mats(); return m === M.roofBrown ? M.roofEdgeBrown : m === M.roofGreen ? M.roofEdgeGreen : m === M.roof || m === M.roofDark ? M.roofEdge : M.woodDark }
 const styleOf = (m: Mat) => (isTile(m) ? KAWARA : m === mats().thatch ? null : BATTEN)
 
 /** a stacked ridge centred on (x, y, z), closed by demon tiles (onigawara) at both ends */

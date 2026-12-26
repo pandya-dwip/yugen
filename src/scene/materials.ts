@@ -1,7 +1,8 @@
 // Shared materials — created once and reused across every component.
 import * as THREE from 'three'
 import { barkTexture, flagTexture, marbleTexture, plasterTexture, roofTexture, thatchTexture, woodTexture } from '../lib/textures'
-import { patchRock } from '../lib/rockShader'
+import { patchIron, patchRock } from '../lib/rockShader'
+import { fireLit } from './fireLight'
 import { addWind } from '../lib/wind'
 import { leafMaterial } from '../lib/foliage'
 
@@ -80,6 +81,13 @@ function make() {
     trim: new THREE.MeshLambertMaterial({ color: '#c8682c' }),
     glassGreen: new THREE.MeshLambertMaterial({ color: '#3f9a5a', emissive: '#58d27a', emissiveIntensity: 0.35 }),
     glassBlue: new THREE.MeshLambertMaterial({ color: '#3f62b0', emissive: '#6f9cff', emissiveIntensity: 0.35 }),
+    // ---- Dragon Hail: fitted black stone, near-black tiles, old iron ----
+    roofDark: tileMat('#5b5c6b'),
+    jailWall: fireLit(metric(flagTexture(), '#7d7a88', 4)),
+    jailBase: fireLit(metric(flagTexture(), '#625f6c', 5)),
+    jailFloor: fireLit(metric(flagTexture(), '#746f78', 4)),
+    jailPlaster: fireLit(metric(plasterTexture(), '#a59c96', 4)),
+    iron: fireLit(patchIron(new THREE.MeshStandardMaterial({ color: '#565358', roughness: 0.55, metalness: 0.45 }))),
     vertexFlat: patchRock(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { mode: 'object', disp: 0.07, scale: 0.9, moss: 0.6 }),
   }
 }
@@ -89,7 +97,7 @@ export const mats = () => (cache ??= make())
 /** surfaces hidden under eaves, set in walls or flat on the ground are left out of the shadow map */
 export const casts = (m: THREE.Material) => {
   const M = mats()
-  return m !== M.paving && m !== M.flag && m !== M.flagWarm && m !== M.marble && m !== M.inlay && m !== M.washi && m !== M.rafter && m !== M.soil && m !== M.roofEdge && m !== M.roofEdgeBrown && m !== M.roofEdgeGreen
+  return m !== M.paving && m !== M.flag && m !== M.flagWarm && m !== M.jailFloor && m !== M.marble && m !== M.inlay && m !== M.washi && m !== M.rafter && m !== M.soil && m !== M.roofEdge && m !== M.roofEdgeBrown && m !== M.roofEdgeGreen
 }
 
 /** Emissive materials driven by the lighting controller: [material, day intensity, night intensity]. */

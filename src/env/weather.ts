@@ -52,6 +52,8 @@ export const weather = {
   nextAuto: 90,
   nextBolt: 6,
   boltAt: -99,
+  /** strength of a silent far-off stroke while no storm is overhead (Dragon Hail's own sky) */
+  far: 0,
   /** called when a bolt strikes: delay (s) until thunder and loudness 0..1 */
   onBolt: null as ((delay: number, loud: number) => void) | null,
 }
@@ -80,6 +82,14 @@ export function setWeather(id: WeatherId, auto = false) {
   weather.auto = auto
   weather.nextAuto = dwell(id)
   notify()
+}
+/** a far-off stroke at `azimuth`, its thunder a low roll several seconds behind */
+export function distantBolt(azimuth: number) {
+  if (weather.boltAt >= 0) return
+  weather.boltAt = 0
+  weather.far = 0.6
+  wu.uBolt.value.set(Math.atan2(Math.sin(azimuth), Math.cos(azimuth)), Math.random() * 100, 0)
+  weather.onBolt?.(3.5 + Math.random() * 2, 0.16)
 }
 export function setAutoWeather(on: boolean) {
   weather.auto = on
@@ -121,6 +131,7 @@ export function tickWeather(dt: number, view: number) {
   if (c.storm > 0.3 && (weather.nextBolt -= dt) <= 0) {
     weather.nextBolt = (5 + Math.random() * 12) / c.storm
     weather.boltAt = 0
+    weather.far = 0
     const a = view + (Math.random() - 0.5) * 1.6 // azimuth on the sky dome, around the view direction
     wu.uBolt.value.set(Math.atan2(Math.sin(a), Math.cos(a)), Math.random() * 100, 0)
     const near = Math.random()
@@ -132,9 +143,10 @@ export function tickWeather(dt: number, view: number) {
     f = Math.exp(-(((t - 0.03) / 0.045) ** 2)) + 0.75 * Math.exp(-(((t - 0.2) / 0.05) ** 2)) + 0.45 * Math.exp(-Math.max(0, t - 0.2) / 0.22) * +(t > 0.2)
     if (t > 1.5) weather.boltAt = -99
   }
-  weather.flash = f * c.storm
+  const power = Math.max(c.storm, weather.far)
+  weather.flash = f * (weather.far > c.storm ? weather.far * 0.35 : c.storm)
   wu.uFlash.value = weather.flash
-  wu.uBolt.value.z = Math.min(1, f) * c.storm
+  wu.uBolt.value.z = Math.min(1, f) * power
   wu.uCloud.value = c.cloud
   wu.uRain.value = c.rain
   fogUniforms.uWet.value = weather.wet

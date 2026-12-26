@@ -11,25 +11,28 @@ export function rng(seed: number) {
   }
 }
 
-function hash3(x: number, y: number, z: number) {
-  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647)
+/** the hash of a lattice point, from the sum of its three scrambled coordinates */
+function hash(h: number) {
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
-
-const fade = (t: number) => t * t * (3 - 2 * t)
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const HX = 374761393, HY = 668265263, HZ = 2147483647
 
 /** Value noise in [0,1]. */
 export function noise3(x: number, y: number, z: number) {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z)
-  const u = fade(x - xi), v = fade(y - yi), w = fade(z - zi)
-  const c = (dx: number, dy: number, dz: number) => hash3(xi + dx, yi + dy, zi + dz)
-  return lerp(
-    lerp(lerp(c(0, 0, 0), c(1, 0, 0), u), lerp(c(0, 1, 0), c(1, 1, 0), u), v),
-    lerp(lerp(c(0, 0, 1), c(1, 0, 1), u), lerp(c(0, 1, 1), c(1, 1, 1), u), v),
-    w,
-  )
+  let u = x - xi, v = y - yi, w = z - zi
+  u = u * u * (3 - 2 * u)
+  v = v * v * (3 - 2 * v)
+  w = w * w * (3 - 2 * w)
+  // called tens of millions of times while the world is built: written out, no closures
+  const X = Math.imul(xi, HX), Y = Math.imul(yi, HY), Z = Math.imul(zi, HZ), Y1 = (Y + HY) | 0, Z1 = (Z + HZ) | 0
+  const o00 = (Y + Z) | 0, o10 = (Y1 + Z) | 0, o01 = (Y + Z1) | 0, o11 = (Y1 + Z1) | 0, X1 = (X + HX) | 0
+  const a = hash((X + o00) | 0), b = hash((X + o10) | 0), c = hash((X + o01) | 0), d = hash((X + o11) | 0)
+  const a1 = a + (hash((X1 + o00) | 0) - a) * u, b1 = b + (hash((X1 + o10) | 0) - b) * u
+  const c1 = c + (hash((X1 + o01) | 0) - c) * u, d1 = d + (hash((X1 + o11) | 0) - d) * u
+  const e = a1 + (b1 - a1) * v, f = c1 + (d1 - c1) * v
+  return e + (f - e) * w
 }
 
 export const noise2 = (x: number, y: number) => noise3(x, y, 0.5)

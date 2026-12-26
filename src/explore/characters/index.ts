@@ -13,6 +13,9 @@ export { updateNpcRim } from './materials'
 export { actOf } from './acts'
 const build = (d: CharacterDef) => (islander = false) => makeRig(d, islander)
 
+/** everyone, for the workers that model them ahead of time */
+export const DEFS: CharacterDef[] = [villager, oldMaster, ninja, wanderer, keeper, caretaker, musician, monk, merchant, maiden, apprentice, herbalist, storyteller, fisherman, warrior, artist]
+
 export const buildResident = build(villager)
 export const buildOldMaster = build(oldMaster)
 export const buildRogueNinja = build(ninja)

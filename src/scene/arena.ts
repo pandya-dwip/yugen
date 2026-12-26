@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mats } from './materials'
 import { battle, BI, bil, groundBlocks, heightAt, rimPoint, sml, summit, BATTLE_FALLS, type Level, type V2 } from './world'
-import { BOX, CONE, CYL, bench, bridge, inBox, kasuga, Kit, okiDoro, tsukubai, wedge } from './village'
+import { BOX, CONE, CYL, bench, bridge, covers, kasuga, Kit, okiDoro, tsukubai, wedge } from './village'
 import { azumaya, hangLantern, nobori, paved, shachi } from './districts'
 import { gableRoof, hipRoof, layPaths, potted, railing, yukimi } from './carpentry'
 import { rockSkin, streetLamp, torii } from './frontier'
@@ -21,7 +21,7 @@ const P2 = (r: number, a: number): P => [r * Math.sin(a), r * Math.cos(a)]
 
 // ---------- shared pieces ----------
 /** a convex polygon (local x, z) raised from y0 to y1: its top and sides */
-function prism(poly: P[], y0: number, y1: number) {
+export function prism(poly: P[], y0: number, y1: number) {
   const pos: number[] = [], n = poly.length
   let cx = 0, cz = 0
   for (const [x, z] of poly) (cx += x / n), (cz += z / n)
@@ -42,7 +42,7 @@ function prism(poly: P[], y0: number, y1: number) {
   return g
 }
 /** battered ishigaki: a box `len` long (x) whose faces lean in from `wb` thick at the foot to `wt` at the top */
-function batter(len: number, wb: number, wt: number, h: number, both = false) {
+export function batter(len: number, wb: number, wt: number, h: number, both = false) {
   const g = new THREE.BoxGeometry(len, h, wb), p = g.attributes.position
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) {
     p.setZ(i, (p.getZ(i) * wt) / wb)
@@ -829,7 +829,7 @@ export const AR_TREES = [
   ]),
   // the fortress garden and round the walls
   tree(LO, 'blossom', -20.6, 23.0, 0.95), tree(LO, 'weeping', -23.4, 27.4, 0.85), tree(LO, 'blossom', -33.4, 26.6, 0.9), tree(LO, 'pine2', -38.2, 26.2, 0.8),
-  tree(LO, 'maple', -30.8, 30.0, 0.75), tree(LO, 'pine', -14.6, 26.8, 0.85), tree(LO, 'green', -42.6, 24.4, 0.7),
+  tree(LO, 'maple', -30.8, 30.0, 0.75), tree(LO, 'pine', -14.6, 26.8, 0.85), tree(LO, 'green', -35.4, 28.7, 0.7),
   tree(LO, 'cedar', -47.0, 6.0, 0.85), tree(LO, 'cedar', -46.8, -1.5, 0.8), tree(LO, 'cedar', -47.2, 13.5, 0.8),
   tree(LO, 'green', -22.0, -10.2, 0.8), tree(LO, 'maple2', -31.0, -10.6, 0.8), tree(LO, 'green', -39.4, -11.4, 0.75), tree(LO, 'pine2', -26.6, -14.6, 0.8),
   // round the open arena: sakura and maples on the lawns, pines on the ridge behind
@@ -873,4 +873,4 @@ export const AR_ROCKS = [
 const out = (k: Kit, L: Level) => (addFeatures(k, L), { L, meshes: k.meshes(), solids: k.solids, surfs: k.surfs, clear: k.clear, paints: k.paints, glows: new Float32Array(k.glows), beds: k.beds })
 let cached: ReturnType<typeof out>[] | undefined
 export const arenaBuilds = () => (cached ??= [out(battleBuild(), battle), out(summitBuild(), summit)])
-for (const L of [battle, summit]) groundBlocks.push({ L, fn: (x, z) => arenaBuilds().find((b) => b.L === L)!.clear.some((b) => inBox(b, x, z)) })
+for (const L of [battle, summit]) groundBlocks.push({ L, fn: covers(() => arenaBuilds().find((b) => b.L === L)!.clear) })

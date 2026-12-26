@@ -3,6 +3,8 @@ import { Canvas } from '@react-three/fiber'
 import type { CameraControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { HOME, Scene } from './scene/Scene'
+import { prepareWorld } from './scene/prepare'
+import { EarlyShaders } from './env/Controllers'
 import { Overlay } from './ui/Overlay'
 import { TimePanel } from './ui/TimePanel'
 import { ExploreUI } from './ui/ExploreUI'
@@ -28,9 +30,16 @@ function bench(n = 40) {
   return +((performance.now() - t0) / n).toFixed(2)
 }
 
+/** tells the app that everything before it in the canvas is mounted */
+function Mounted({ then }: { then: () => void }) {
+  useEffect(then, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
 export function App() {
   const controls = useRef<CameraControls | null>(null)
   const [ready, setReady] = useState(false)
+  const [built, setBuilt] = useState(false)
   const [sceneReady, setSceneReady] = useState(false)
   const mountedAt = useRef(performance.now())
   const handleSceneReady = () => {
@@ -38,6 +47,8 @@ export function App() {
     const wait = Math.max(0, 650 - elapsed)
     setTimeout(() => setSceneReady(true), wait)
   }
+
+  useEffect(() => void prepareWorld().then(() => setBuilt(true)), [])
 
   useEffect(() => {
     if (!ready || !controls.current) return
@@ -57,12 +68,15 @@ export function App() {
         onCreated={(state) => {
           state.gl.toneMappingExposure = 1.05
           if (import.meta.env.DEV) Object.assign(window, { gl: state.gl, r3f: state, bench, clock })
-          setReady(true)
         }}
       >
-        <Suspense fallback={null}>
-          <Scene controls={controls} onReady={handleSceneReady} />
-        </Suspense>
+        {!built && <EarlyShaders />}
+        {built && (
+          <Suspense fallback={null}>
+            <Scene controls={controls} onReady={handleSceneReady} />
+            <Mounted then={() => setReady(true)} />
+          </Suspense>
+        )}
       </Canvas>
       <Overlay controls={controls} />
       <TimePanel />

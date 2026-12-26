@@ -1,7 +1,8 @@
 // Procedural canvas textures — no image assets are shipped.
 import * as THREE from 'three'
 import { fbm2, noise2, rng } from './noise'
-import { distToPolyline, heightAt, pondDist, radialT, type Level, streamDist } from '../scene/world'
+import { distToPolyline, pondDist, type Level } from '../scene/world'
+import { groundBase, LO, type GroundBounds } from './groundBase'
 
 function canvas(w: number, h = w) {
   const c = document.createElement('canvas')
@@ -153,76 +154,24 @@ export const cloudTexture = () =>
   })
 
 // ---------- ground painting ----------
-export interface GroundBounds { minX: number; minZ: number; size: number }
-
-const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t)
+let specks: HTMLCanvasElement | undefined
+/** one tile of grass flecks, laid over every island's ground */
+function speckle() {
+  if (specks) return specks
+  const [c, g] = canvas(1024), r = rng(17)
+  for (const [fill, n] of [['rgba(48,66,30,0.2)', 11000], ['rgba(186,196,120,0.12)', 11000]] as const) {
+    g.fillStyle = fill
+    for (let i = 0; i < n; i++) g.fillRect(r() * 1022, r() * 1021, 1 + r() * 2, 1 + r() * 3)
+  }
+  return (specks = c)
+}
 
 /** Paints grass tones, pond beds, paths and flagstones for one level. UV = (x-minX)/size, (z-minZ)/size. */
-export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRenderingContext2D, toPx: (x: number, z: number) => [number, number], s: number) => void) {
+export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRenderingContext2D, toPx: (x: number, z: number) => [number, number], s: number) => void, base?: Uint8ClampedArray<ArrayBuffer>) {
   return once('ground-' + L.name, () => {
-    const LO = 256, HI = B.size > 30 ? 2048 : 1024
+    const HI = B.size > 30 ? 2048 : 1024
     const [lc, lg] = canvas(LO)
-    const img = lg.createImageData(LO, LO)
-    const grassA = [92, 118, 54], grassB = [122, 142, 68], grassC = [70, 98, 48], dry = [148, 140, 84], loam = [112, 90, 62]
-    const sand = [164, 148, 114], mud = [84, 88, 62], deep = [44, 62, 56]
-    // heights on the same grid, once; slopes come from neighbouring texels
-    const step = B.size / LO, H = new Float32Array(LO * LO).fill(L.topY)
-    for (let i = 0; i < LO * LO; i++) {
-      const x = B.minX + ((i % LO) + 0.5) * step, z = B.minZ + (Math.floor(i / LO) + 0.5) * step
-      if (radialT(L, x, z) < 1.12) H[i] = heightAt(L, x, z)
-    }
-    const slopeAt = (px: number, py: number) => {
-      const a = Math.max(1, px), b = Math.max(1, py), e = Math.min(LO - 2, a) + b * LO, f = a + Math.min(LO - 2, b) * LO
-      return Math.hypot(H[e + 1] - H[e - 1], H[f + LO] - H[f - LO]) / (2 * step)
-    }
-    for (let py = 0; py < LO; py++)
-      for (let px = 0; px < LO; px++) {
-        const x = B.minX + ((px + 0.5) / LO) * B.size, z = B.minZ + ((py + 0.5) / LO) * B.size
-        const n = fbm2(x * 0.22 + L.seed, z * 0.22, 4) * 0.5 + 0.5
-        const n2 = noise2(x * 1.3, z * 1.3)
-        let col = mix(grassC, grassA, Math.min(1, n * 1.6))
-        col = mix(col, grassB, Math.max(0, n - 0.55) * 2.2)
-        col = mix(col, dry, Math.max(0, n2 - 0.75) * 1.2)
-        // worn turf: bare earth shows through at the rim and on steep banks
-        const rt = radialT(L, x, z), bare = noise2(x * 0.9 + 31, z * 0.9)
-        if (rt > 0.88) col = mix(col, loam, Math.min(0.85, (rt - 0.88) * 6) * Math.min(1, bare * 1.3))
-        if (L.name !== 'mountain' && L.mounds) {
-          const sl = slopeAt(px, py)
-          if (sl > 0.45) col = mix(col, loam, Math.min(0.6, (sl - 0.45) * 1.4) * bare)
-        }
-        if (L.veg.tint) col = col.map((v, i) => v * L.veg.tint![i])
-        // Mountain River Village: rich mossy green slopes & cool slate/granite cliff strata (no monotonous brown wall!)
-        if (L.name === 'mountain') {
-          const h0 = H[py * LO + px] - L.topY
-          const slope = slopeAt(px, py)
-          // rich multi-tone moss/emerald turf across slopes and high plateaus
-          const mossTone = mix([62, 88, 46], [100, 122, 62], Math.min(1, n * 1.4))
-          if (h0 > 0.9) col = mix(col, mossTone, Math.min(0.75, (h0 - 0.9) * 0.25))
-          // crisp cool-slate & warm-granite layered cliffs ONLY on genuinely steep rock faces
-          const cliffNoise = fbm2(x * 0.24 + 5, z * 0.24 + 9, 3) * 0.5 + 0.5
-          const strata = Math.sin(h0 * 2.1 + cliffNoise * 3.8) * 0.5 + 0.5
-          const cliffCol = mix([88, 88, 88], [138, 132, 120], strata * 0.65 + n2 * 0.35)
-          const rockMask = Math.min(1, Math.max(0, (slope - 0.64) * 2.2) * (0.65 + cliffNoise * 0.55))
-          // moss ledges streak gently across rock strata so cliffs look alive and stylized
-          const mossStreak = Math.max(0, Math.sin(h0 * 1.4 + n * 4.0) - 0.35) * 0.45
-          col = mix(col, cliffCol, rockMask * (1 - mossStreak) * 0.88)
-          // subtle cool alpine highlight on highest peaks
-          if (h0 > 12.8 && slope < 0.72) col = mix(col, [112, 134, 92], Math.min(0.55, (h0 - 12.8) * 0.14))
-        }
-        // pond & stream beds
-        const pd = pondDist(L, x, z)
-        const sd = streamDist(L, x, z) / L.streamWidth
-        const wet = Math.min(pd, sd)
-        if (wet < 1.25) col = mix(col, mud, Math.min(1, (1.25 - wet) * 3) * 0.6)
-        if (wet < 1.05) col = mix(col, sand, Math.min(1, (1.05 - wet) * 6))
-        if (wet < 0.75) col = mix(col, deep, Math.min(1, (0.75 - wet) * 2.5))
-        const i = (py * LO + px) * 4
-        img.data[i] = col[0]
-        img.data[i + 1] = col[1]
-        img.data[i + 2] = col[2]
-        img.data[i + 3] = 255
-      }
-    lg.putImageData(img, 0, 0)
+    lg.putImageData(new ImageData(base ?? groundBase(L, B), LO, LO), 0, 0)
 
     const [c, g] = canvas(HI)
     g.imageSmoothingEnabled = true
@@ -232,12 +181,8 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
     const r = rng(L.seed)
 
     // grass speckle for texture at close range
-    const area = (HI / 1024) ** 2
-    for (let i = 0; i < 22000 * area; i++) {
-      const v = r()
-      g.fillStyle = v < 0.5 ? 'rgba(48,66,30,0.2)' : 'rgba(186,196,120,0.12)'
-      g.fillRect(r() * HI, r() * HI, 1 + r() * 2, 1 + r() * 3)
-    }
+    const area = (HI / 1024) ** 2, specks = speckle(), ox = Math.floor(r() * 1024), oy = Math.floor(r() * 1024)
+    for (let y = -oy; y < HI; y += 1024) for (let x = -ox; x < HI; x += 1024) g.drawImage(specks, x, y)
     // pebbles along water rims
     for (let i = 0; i < 9000 * area; i++) {
       const x = B.minX + r() * B.size, z = B.minZ + r() * B.size
@@ -262,9 +207,10 @@ export function groundTexture(L: Level, B: GroundBounds, extra?: (g: CanvasRende
         p.pts.forEach(([x, z], i) => (i ? g.lineTo(...toPx(x, z)) : g.moveTo(...toPx(x, z))))
         g.stroke()
       }
-      stroke(p.w * 2.5, 'rgba(84,78,44,0.35)')
-      stroke(p.w * 2.1, 'rgba(118,102,68,0.75)')
-      stroke(p.w * 1.6, '#8d7752')
+      const dark = L.name === 'dragon'
+      stroke(p.w * 2.5, dark ? 'rgba(48,44,50,0.35)' : 'rgba(84,78,44,0.35)')
+      stroke(p.w * 2.1, dark ? 'rgba(92,84,82,0.7)' : 'rgba(118,102,68,0.75)')
+      stroke(p.w * 1.6, dark ? '#7d7370' : '#8d7752')
       {
         // packed earth: worn centre, scattered grit
         stroke(p.w * 0.7, 'rgba(166,142,100,0.5)')

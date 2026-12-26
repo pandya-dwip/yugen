@@ -4,6 +4,9 @@ import { fbm2, fbm3, smoothstep } from '../lib/noise'
 
 export type V2 = [number, number]
 
+/** extents of polylines, see `awayFrom` */
+const boxes = new WeakMap<V2[], [number, number, number, number, number]>()
+
 /** per-level vegetation density and colour (each district has its own) */
 export interface Veg {
   grass: number
@@ -19,12 +22,14 @@ export interface Veg {
   tint?: [number, number, number]
   /** wildflower colours */
   palette?: string[]
+  /** darker, greyer grass and creepers (1 = as elsewhere) */
+  shade?: number
 }
 
 export interface Basin { pond: { x: number; z: number; r: number }; stream: V2[]; streamWidth: number; seed: number; y: number; depth: number; /** the runnel's end pours over an edge */ lip?: boolean }
 
 export interface Level {
-  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain' | 'grandVillage' | 'hollow' | 'battle' | 'summit'
+  name: 'upper' | 'lower' | 'village' | 'mansion' | 'dojo' | 'hamlet' | 'sanctuary' | 'spring' | 'greatTree' | 'mountain' | 'grandVillage' | 'hollow' | 'battle' | 'summit' | 'dragon'
   cx: number
   cz: number
   topY: number
@@ -52,6 +57,8 @@ export interface Level {
   trail?: [number, number, number][]
   /** small pools with a runnel, each at its own level (y above topY): where the mountain's falls rise and land */
   basins?: Basin[]
+  /** sheer pits sunk for underground stairs: an oriented box (local u = dx·c + dz·s), d deep; masonry lines their edges */
+  pits?: { x: number; z: number; hw: number; hd: number; c: number; s: number; d: number }[]
   /** a gentle dip (flower valley) carved into the lawn */
   bowl?: { x: number; z: number; r: number; d: number }
 }
@@ -66,7 +73,7 @@ const lowerRadius = (a: number) =>
   6.3 + 0.55 * Math.sin(2 * a + 1.2) + 0.35 * Math.sin(3 * a) + 0.2 * Math.sin(5 * a + 2) + 0.1 * Math.sin(8 * a + 1)
 
 /** Radius of a level's rock wall at a given depth below the top: a sheer cliff, then a rounded, undercut belly. */
-export const cliffOf = (L: Level) => ({ upper: 0.42, lower: 0.25, summit: 0.58 } as Partial<Record<Level['name'], number>>)[L.name] ?? 0.34
+export const cliffOf = (L: Level) => ({ upper: 0.42, lower: 0.25, summit: 0.58, dragon: 0.5 } as Partial<Record<Level['name'], number>>)[L.name] ?? 0.34
 export function bodyRadius(level: Level, a: number, depth: number) {
   const R = level.radius(a)
   const t = Math.min(1, depth / level.depth), cliff = cliffOf(level)
@@ -555,21 +562,96 @@ battle.basins = [
   ...BATTLE_FALLS.map((f, i) => ({ pond: { ...at2(f.land), r: 2.3 }, stream: [f.land, bil(f.side * 9.6, -12.2)] as V2[], streamWidth: 0.55, seed: 7 + i, y: -0.12, depth: 0.6 })),
   { pond: { ...at2(bil(30.5, 24.5)), r: 1.7 }, stream: [bil(30.5, 24.5), bil(30.8, 25.0)], streamWidth: 0.25, seed: 11, y: -0.12, depth: 0.5 },
 ]
+// ======================= Dragon Hail Island (far below the Battle Island, out over the cloud sea) =======================
+// A prison fortress chained to the Battle Island. The great chain you can walk leaves the corner of the fortress garden
+// and hangs down to the prison road; everything on the island is laid out in its own frame, +z facing that chain.
+/** the descent: u metres out along the chain from the garden's corner, v across it */
+const DH_O = bil(-41, 25), DH_DIR: V2 = [0.8, -0.6]
+export const chainAxis = (u: number, v = 0): V2 => [DH_O[0] + u * DH_DIR[0] - v * DH_DIR[1], DH_O[1] + u * DH_DIR[1] + v * DH_DIR[0]]
+/** where the axis crosses the Battle Island's rim */
+const DH_RIM = (() => { let u = 0; while (radialT(battle, ...chainAxis(u)) < 1) u += 0.05; return u })()
+const DH_ANG = Math.atan2(-DH_DIR[1], -DH_DIR[0])
+const dhRadius = (a: number) => superR(a - DH_ANG, 45, 44, 2.6) * (1 + 0.026 * Math.sin(3 * a + 0.9) + 0.022 * Math.sin(5 * a + 2.2) + 0.016 * Math.sin(9 * a + 1) + 0.008 * Math.sin(17 * a))
+/**
+ * The walkable chain, as a hanging curve from the stone landing on the Battle Island (a) to the prison landing (b).
+ * u0/u1: distance along `chainAxis`; hw: half width of the deck; sag: how far its middle hangs below the straight line.
+ */
+export const CHAIN = (() => {
+  const u0 = DH_RIM + 2.6, u1 = u0 + 74
+  return { u0, u1, a: chainAxis(u0), b: chainAxis(u1), ya: -0.5, yb: -27.0, sag: 2.6, hw: 2 }
+})()
+/** deck height of the walkable chain at t∈[0, 1] */
+export const chainY = (t: number) => CHAIN.ya + (CHAIN.yb - CHAIN.ya) * t - CHAIN.sag * 4 * t * (1 - t)
+const DH_C = chainAxis(CHAIN.u1 - 2.4 + dhRadius(DH_ANG))
+/** Dragon Hail frame: local +z faces the chain landing, x across it */
+export const DH = (() => {
+  const yaw = Math.atan2(-DH_DIR[0], -DH_DIR[1]), c = Math.cos(yaw), s = Math.sin(yaw)
+  return { yaw, ang: DH_ANG, rim: dhRadius(DH_ANG), f: (x: number, z: number): V2 => [DH_C[0] + x * c + z * s, DH_C[1] - x * s + z * c] }
+})()
+export const dhl = DH.f
+/** sunken stairs to the dungeons (local centre, half width across, half length along the flight, yaw of the frame whose −z runs down it) */
+export const DUNGEONS = [
+  { x: 0, z: 5.1, hw: 1.9, hd: 3.9, ry: 0, d: 3.0 }, // under the dragon's head, into the keep's foundation
+  { x: 15.4, z: -22, hw: 1.5, hd: 3.5, ry: -Math.PI / 2, d: 2.6 }, // the back yard
+]
+export const dragonHail = level({
+  name: 'dragon', cx: DH_C[0], cz: DH_C[1], topY: -28, depth: 27, seed: 211, span: 52,
+  radius: dhRadius,
+  pond: { ...at2(dhl(-25.5, 31)), r: 2.4 },
+  stream: [],
+  streamWidth: 0.95,
+  pads: [
+    { ...at2(dhl(0, -5.5)), r: 34, y: 0.5, ease: 3.5 }, // the prison and its yards
+    ...[27, 33, 39].map((z) => ({ ...at2(dhl(0, z)), r: 5.5, y: 0.5, ease: 3 })), // the road from the chain
+    ...[-1, 1].map((s) => ({ ...at2(dhl(s * 37.4, 14.5)), r: 3.6, y: 1.5, ease: 4 })), // the lookouts
+  ],
+  pits: DUNGEONS.map((p) => ({ ...at2(dhl(p.x, p.z)), hw: p.hw, hd: p.hd, c: Math.cos(-DH.yaw - p.ry), s: Math.sin(-DH.yaw - p.ry), d: p.d })),
+  veg: veg(9000, 120, 160, 260, { hue: 0.03, vines: 420, tint: [0.62, 0.62, 0.68], palette: ['#b6a6d8', '#8f3a4a', '#d9d4e4'], shade: 0.62 }),
+})
+{
+  // two streams leave the front of the island, either side of the road, and fall away into the clouds
+  const spill = (p: V2): V2 => rimPoint(dragonHail, Math.atan2(p[1] - DH_C[1], p[0] - DH_C[0]), 0.1)
+  const p = dhl(-25.5, 31), q = dhl(27, 30)
+  dragonHail.stream = [p, spill(p)]
+  dragonHail.basins = [{ pond: { ...at2(q), r: 2 }, stream: [q, spill(q)], streamWidth: 0.8, seed: 5, y: -0.1, depth: 0.5, lip: true }]
+  battle.paths.push({ pts: [bil(-38.5, 23), bil(-39.8, 24.1), chainAxis(0), chainAxis(DH_RIM - 0.4)], w: 1.2 })
+  const d = dhl, ring = (a0: number, a1: number, n: number): V2[] => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; const r = superR(a, 36.5, 36, 3.2); return d(r * Math.sin(a), r * Math.cos(a) - 0.5) })
+  dragonHail.paths.push(
+    { pts: [d(0, DH.rim - 3), d(0, 17)], w: 2.6, earth: true },
+    { pts: [d(-1.5, 27.5), d(-10, 26.4), d(-21, 24.4), ...ring(-1.02, -Math.PI, 22)], w: 1.1, earth: true },
+    { pts: [d(1.5, 27.5), d(10, 26.4), d(21, 24.4), ...ring(1.02, Math.PI, 22)], w: 1.1, earth: true },
+  )
+}
+/** the second stream's fall (the first follows the level's own stream) */
+export const DRAGON_FALL = (() => {
+  const [p, e] = dragonHail.basins![0].stream, l = Math.hypot(e[0] - p[0], e[1] - p[1])
+  return { start: [e[0], dragonHail.topY - 0.1, e[1]] as [number, number, number], dir: [(e[0] - p[0]) / l, (e[1] - p[1]) / l] as V2 }
+})()
+
 /** named travel spots for the island picker */
 export const TRAVEL = [
   { name: 'The Grand Village', x: gvl(18.5, 0)[0], z: gvl(18.5, 0)[1], yaw: Math.atan2(gvl(10, 0)[0] - gvl(18.5, 0)[0], gvl(10, 0)[1] - gvl(18.5, 0)[1]) },
   { name: 'The Hollow Mountain', x: hml(0, 19)[0], z: hml(0, 19)[1], yaw: Math.atan2(hml(0, 10)[0] - hml(0, 19)[0], hml(0, 10)[1] - hml(0, 19)[1]) },
   { name: 'Battle Island', x: bil(0, 29)[0], z: bil(0, 29)[1], yaw: Math.atan2(bil(0, 20)[0] - bil(0, 29)[0], bil(0, 20)[1] - bil(0, 29)[1]) },
   { name: 'Celestial Arena', x: sml(0, 24.5)[0], z: sml(0, 24.5)[1], yaw: Math.atan2(sml(0, 16)[0] - sml(0, 24.5)[0], sml(0, 16)[1] - sml(0, 24.5)[1]) },
+  { name: 'Dragon Hail Island', x: dhl(0, DH.rim - 6)[0], z: dhl(0, DH.rim - 6)[1], yaw: Math.atan2(DH_DIR[0], DH_DIR[1]) },
 ]
 
 /** World free-camera bounds shared by App.tsx and Explorer.tsx. */
 export const WORLD_BOUNDS = {
   min: [-108, -65, -92] as [number, number, number],
-  max: [112, 95, 152] as [number, number, number],
+  max: [240, 95, 152] as [number, number, number],
 }
 
-LEVELS.push(greatTree, mountain, grandVillage, hollow, battle, summit)
+LEVELS.push(greatTree, mountain, grandVillage, hollow, battle, summit, dragonHail)
+// building the world asks for these outlines millions of times: read them from a fine table (within a tenth of a millimetre)
+for (const L of LEVELS) {
+  const N = 4096, f = L.radius, t = new Float64Array(N + 1).map((_, i) => f((i / N) * TAU))
+  L.radius = (a) => {
+    const u = a * (N / TAU), k = Math.floor(u), i = k & (N - 1) // N is a power of two: wraps either way round
+    return t[i] + (t[i + 1] - t[i]) * (u - k)
+  }
+}
 
 export const LINKS = {
   /** rope suspension bridge: the sanctuary's west lawn to the mansion approach */
@@ -773,6 +855,17 @@ export function distToPolyline(x: number, z: number, pts: V2[]) {
   return Math.sqrt(best)
 }
 
+/** is (x, z) surely further than `m` from the line? Settles most questions without looking at its points */
+export function awayFrom(x: number, z: number, pts: V2[], m: number) {
+  let b = boxes.get(pts)
+  if (!b || b[4] !== pts.length) {
+    b = [Infinity, -Infinity, Infinity, -Infinity, pts.length]
+    for (const p of pts) (b[0] = Math.min(b[0], p[0])), (b[1] = Math.max(b[1], p[0])), (b[2] = Math.min(b[2], p[1])), (b[3] = Math.max(b[3], p[1]))
+    boxes.set(pts, b)
+  }
+  return x < b[0] - m || x > b[1] + m || z < b[2] - m || z > b[3] + m
+}
+
 export function pondDist(L: Pick<Level, 'pond'>, x: number, z: number) {
   const dx = x - L.pond.x, dz = z - L.pond.z
   const a = Math.atan2(dz, dx)
@@ -862,16 +955,21 @@ export function heightAt(L: Level, x: number, z: number) {
       h += (y - b.depth - h) * smoothstep(1.05, 0.55, d)
     }
   }
-  const wd = pondDist(L, x, z), sd = streamDist(L, x, z)
+  // past these distances nothing below depends on the water any more
+  const wx = (x - L.pond.x) * 0.92, wz = (z - L.pond.z) * 1.06, dry = L.pond.r * 2.4
+  const wd = wx * wx + wz * wz > dry * dry ? Infinity : pondDist(L, x, z)
+  const sd = awayFrom(x, z, L.stream, L.streamWidth * 1.2 + 1.7) ? Infinity : streamDist(L, x, z)
   if (L.mounds) {
-    let m = 0
+    let m = 0, rough = 0
     for (const q of L.mounds) {
-      const d = Math.hypot(x - q.x, z - q.z)
-      if (d < q.r) m += q.h * smoothstep(q.r, q.r * 0.12, d) * (0.82 + 0.36 * fbm2(x * 0.55 + 3, z * 0.55, 2))
+      const dx = x - q.x, dz = z - q.z
+      if (Math.abs(dx) >= q.r || Math.abs(dz) >= q.r) continue
+      const d = Math.hypot(dx, dz)
+      if (d < q.r) m += q.h * smoothstep(q.r, q.r * 0.12, d) * (rough ||= 0.82 + 0.36 * fbm2(x * 0.55 + 3, z * 0.55, 2))
     }
     if (m > 0.02) {
       let k = smoothstep(1.05, 1.9, wd) * smoothstep(L.streamWidth, L.streamWidth + 1.6, sd)
-      for (const p of L.paths) k = Math.min(k, 0.12 + 0.88 * smoothstep(p.w * 0.8, p.w + 1.9, distToPolyline(x, z, p.pts)))
+      for (const p of L.paths) if (!awayFrom(x, z, p.pts, p.w + 1.9)) k = Math.min(k, 0.12 + 0.88 * smoothstep(p.w * 0.8, p.w + 1.9, distToPolyline(x, z, p.pts)))
       h += m * k
     }
   }
@@ -883,6 +981,10 @@ export function heightAt(L: Level, x: number, z: number) {
   const pond = 0.8 * smoothstep(1.02, 0.52, wd)
   const stream = (L.streamDepth ?? 0.42) * smoothstep(L.streamWidth, L.streamWidth * 0.3, sd)
   h -= Math.max(pond, stream)
+  if (L.pits) for (const p of L.pits) {
+    const dx = x - p.x, dz = z - p.z, o = Math.max(Math.abs(dx * p.c + dz * p.s) - p.hw, Math.abs(-dx * p.s + dz * p.c) - p.hd)
+    if (o < 1) h -= p.d * smoothstep(1, 0.45, o)
+  }
   if (L.bowl) h -= L.bowl.d * smoothstep(L.bowl.r, 0, Math.hypot(x - L.bowl.x, z - L.bowl.z))
   return h
 }
@@ -937,29 +1039,41 @@ rise(spring, spl, [[-2.4, 1.6, 2.2, 0.9], [2.2, 1.4, 1.8, 0.6], [-1.2, -2.6, 1.8
 rise(greatTree, gtl, [[-15.0, -3.6, 5.0, 1.7], [14.6, -9.2, 5.4, 2.0], [5.0, -14.8, 4.4, 1.4], [15.2, 7.4, 5.2, 1.8], [-14.2, 9.4, 5.4, 1.9], [-1.0, 15.4, 4.4, 1.3], [-6.6, -14.4, 3.2, 0.8], [0.0, -3.0, 5.6, 0.35]])
 rise(battle, bil, [[47.0, -5.0, 6.0, 5.5], [47.0, 9.5, 5.5, 4.5], [37.0, -20.0, 6.0, 4.2], [40.0, 24.0, 5.5, 3.6], [-44.5, -18.0, 6.0, 2.2], [-15.0, 28.5, 4.0, 1.2], [17.0, 27.5, 4.5, 1.4]])
 rise(summit, sml, [[-21.0, -9.0, 3.4, 0.7], [21.0, -9.0, 3.4, 0.7], [-21.5, 13.0, 3.0, 0.6], [21.5, 13.0, 3.0, 0.6]])
+rise(dragonHail, dhl, [
+  [-20, -42, 7, 7.5], [-8, -45, 6, 5.5], [5, -44.5, 6.5, 8.5], [18, -43, 7, 6.5], [31, -35.5, 7, 7], [-32, -34.5, 7.5, 8.5], [41.5, -24, 6.5, 2.8], [-42.5, -22, 6.5, 3.1],
+  [45, -9, 5.5, 2.4], [-44.5, -6, 6, 2.7], [45, 3, 4.5, 1.9], [-44.5, 5, 4, 2.5], [34, 29, 5, 2.2], [-34.5, 28, 4.5, 1.9], [13, 41, 5.5, 3.4], [-13.5, 41, 5.5, 3], [15, 33, 4, 1.4], [-14, 33.5, 3.6, 1.2],
+])
 rise(grandVillage, gvl, [[-8.6, 7.4, 2.6, 0.5], [8.6, -7.4, 2.6, 0.5], [-22.0, 9.0, 3.2, 0.7], [22.0, -9.0, 3.0, 0.6], [-4.4, 20.6, 2.4, 0.5], [4.4, -20.6, 2.4, 0.5]])
 rise(hollow, hml, [[-15.6, 9.6, 3.4, 0.9], [15.8, 8.6, 3.2, 0.8], [-18.4, -6.0, 3.0, 0.7], [17.2, -3.0, 2.6, 0.6], [-6.0, -19.4, 2.6, 0.6], [8.0, -19.0, 2.4, 0.5]])
 rise(mountain, mnl, [[-19.6, 13.6, 7.0, 2.6], [-21.4, 6.0, 5.0, 2.0], [22.6, 9.6, 6.0, 2.3], [-12.2, 19.0, 4.6, 1.4], [16.8, 18.6, 5.0, 1.7], [23.2, 1.2, 5.0, 2.0]])
 
+/** thin walkable things the follow camera must not dip into: true = this point is blocked */
+export const camBlocks: ((x: number, y: number, z: number) => boolean)[] = []
 /** Set by the builders: footprints, yards and paving that keep grass and scatter away (L unset = any level). */
 export const groundBlocks: { L?: Level; fn: (x: number, z: number) => boolean }[] = []
 
 /** Is a ground spot free for grass / scattered props? */
-export function isFree(L: Level, x: number, z: number, margin = 0.3) {
+export const isFree = (L: Level, x: number, z: number, margin = 0.3) => isOpen(L, x, z, margin) && !covered(L, x, z)
+/** taken by a building */
+export function covered(L: Level, x: number, z: number) {
+  for (const b of groundBlocks) if ((!b.L || b.L === L) && b.fn(x, z)) return true
+  return false
+}
+/** free as far as the terrain goes: water, paths, rims and rock, but not buildings */
+export function isOpen(L: Level, x: number, z: number, margin = 0.3) {
   if (radialT(L, x, z) > 1 - margin / 8) return false
   if (pondDist(L, x, z) < 1.12) return false
-  if (streamDist(L, x, z) < L.streamWidth + 0.15) return false
+  if (!awayFrom(x, z, L.stream, L.streamWidth * 1.4 + 0.2) && streamDist(L, x, z) < L.streamWidth + 0.15) return false
   if (L.basins) for (const b of L.basins) if (pondDist(b, x, z) < 1.12 || distToPolyline(x, z, b.stream) < b.streamWidth + 0.15) return false
   // nothing roots on the mountain's bare rock faces
   if (L.name === 'mountain' && steepness(L, x, z) > 0.95) return false
-  for (const p of L.paths) if (distToPolyline(x, z, p.pts) < p.w * 0.9) return false
+  for (const p of L.paths) if (!awayFrom(x, z, p.pts, p.w * 0.9) && distToPolyline(x, z, p.pts) < p.w * 0.9) return false
   for (const b of L.blockers) if (Math.hypot(x - b.x, z - b.z) < b.r) return false
   for (const r of L.rects) if (Math.abs(x - r.x) < r.hw && Math.abs(z - r.z) < r.hd) return false
   // the upper island hides the back of the lower ledge — no point growing grass there
   if (L.name === 'lower' && radialT(upper, x, z) < 0.93) return false
   // ground tucked under a higher island (village under the sanctuary rim, the sanctuary under its spring crag)
-  if (L !== upper && L !== lower) for (const H of LEVELS) if (H.topY > L.topY && radialT(H, x, z) < 1.0) return false
-  for (const b of groundBlocks) if ((!b.L || b.L === L) && b.fn(x, z)) return false
+  if (L !== upper && L !== lower) for (const H of LEVELS) if (H.topY > L.topY && Math.abs(x - H.cx) < H.span * 1.3 && Math.abs(z - H.cz) < H.span * 1.3 && radialT(H, x, z) < 1.0) return false
   return true
 }
 

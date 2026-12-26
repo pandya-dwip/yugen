@@ -7,7 +7,7 @@ import { taperedTube } from '../lib/geometry'
 import { rng, smoothstep } from '../lib/noise'
 import { mats } from './materials'
 import { dl, dojo, groundBlocks, hamlet, heightAt, hl, LINKS, mansion, ml, sanctuary, sl, spl, spring, type Level, type Link, type V2 } from './world'
-import { BOX, CONE, CYL, CYL6, STAIR_LOG, bench, bridge, fence, gableRoof, gate, hipRoof, inBox, kasuga, Kit, koshi, laundry, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
+import { BOX, CONE, CYL, CYL6, STAIR_LOG, bench, bridge, fence, gableRoof, gate, hipRoof, covers, kasuga, Kit, koshi, laundry, noren, okiDoro, tsukubai, well, wedge, woodpile } from './village'
 import { andon, bucket, eachWall, footing, layPaths, leafBall, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
 import type { TreeKind } from './placements'
 
@@ -1039,5 +1039,5 @@ export const districtsBuild = () =>
   (cached ??= [out(mansionEstate(), mansion), out(trainingGrounds(), dojo), out(hamletBuild(), hamlet), out(sanctuaryBuild(), sanctuary), out(springBuild(), spring), out(links())])
 export const districtOf = (L: Level) => districtsBuild().find((b) => b.L === L)
 
-for (const L of [mansion, dojo, hamlet, sanctuary, spring]) groundBlocks.push({ L, fn: (x, z) => districtOf(L)!.clear.some((b) => inBox(b, x, z)) })
-groundBlocks.push({ fn: (x, z) => districtsBuild()[5].clear.some((b) => inBox(b, x, z)) })
+for (const L of [mansion, dojo, hamlet, sanctuary, spring]) groundBlocks.push({ L, fn: covers(() => districtOf(L)!.clear) })
+groundBlocks.push({ fn: covers(() => districtsBuild()[5].clear) })

@@ -5,6 +5,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { CELL, coarseIndex, WHOLE_CELL } from './finish'
 import { mergeGeometries } from './geometry'
 import { env } from '../env/environment'
 
@@ -25,9 +26,9 @@ export const lod = (near: number, far = Infinity) => (o: THREE.Mesh | null) => {
 
 // ---------- far shapes of merged buildings ----------
 /** beyond this a building is drawn from its coarse triangles, where a cell is about three pixels */
-const COARSE = 45, CELL = 0.18
+const COARSE = 45
 /** past this a whole island's buildings become one mesh, coloured by the average of each material */
-const WHOLE = 60, WHOLE_CELL = 0.26
+const WHOLE = 60
 const queue: (() => void)[] = []
 /** the far shapes are worked out behind the loading screen; true once they are all there */
 export const shaped = () => queue.length === 0
@@ -89,7 +90,7 @@ function gather(w: Whole) {
     base.copy(m.color)
     if (m.map) base.multiply(tint(m.map))
     const moss: number | undefined = m.userData.moss, p = g.attributes.position, n = g.attributes.normal, vc = m.vertexColors ? g.attributes.color : null, at = new Map<number, number>()
-    for (const i of coarseIndex(g, WHOLE_CELL, e.parts?.[0])) {
+    for (const i of (g.userData.far?.whole as Uint32Array | undefined) ?? coarseIndex(g, WHOLE_CELL, e.parts?.[0])) {
       let j = at.get(i)
       if (j === undefined) {
         at.set(i, (j = pos.length / 3))
@@ -103,6 +104,7 @@ function gather(w: Whole) {
       }
       idx.push(j)
     }
+    delete g.userData.far
     e.whole = w
   }
   const g = w.mesh.geometry
@@ -114,30 +116,8 @@ function gather(w: Whole) {
   w.ball.copy(g.boundingSphere!)
   last.elements[0] = NaN
 }
-/** Append a coarse copy of the triangles to the index. Small triangles collapse onto one vertex per cell and facing;
- *  long ones keep their own corners (so walls keep their texture) unless they are slivers. */
-export function coarseIndex(g: THREE.BufferGeometry, cell: number, count = g.index!.count) {
-  const p = g.attributes.position.array, nr = g.attributes.normal.array, ix = g.index!.array, n = g.attributes.position.count
-  const cells = new Float64Array(n), rep = new Uint32Array(n), first = new Map<number, number>(), out: number[] = []
-  for (let i = 0, k = 0; i < n; i++, k += 3) {
-    cells[i] = ((Math.round(p[k] / cell) + 4096) * 8192 + Math.round(p[k + 1] / cell) + 4096) * 8192 + Math.round(p[k + 2] / cell) + 4096
-    const ax = Math.abs(nr[k]), ay = Math.abs(nr[k + 1]), az = Math.abs(nr[k + 2]), a = ay >= ax && ay >= az ? 1 : ax >= az ? 0 : 2
-    const key = cells[i] * 6 + a * 2 + (nr[k + a] > 0 ? 1 : 0), f = first.get(key)
-    if (f === undefined) first.set(key, (rep[i] = i))
-    else rep[i] = f
-  }
-  const len = (a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2])
-  for (let i = 0; i < count; i += 3) {
-    const a = ix[i], b = ix[i + 1], c = ix[i + 2], u = len(a, b), v = len(b, c), w = len(c, a), long = Math.max(u, v, w)
-    if (long > cell * 4) {
-      const s = (u + v + w) / 2, height = (2 * Math.sqrt(Math.max(0, s * (s - u) * (s - v) * (s - w)))) / long
-      if (height > 0.04) out.push(a, b, c)
-    } else if (cells[a] !== cells[b] && cells[b] !== cells[c] && cells[a] !== cells[c]) out.push(rep[a], rep[b], rep[c])
-  }
-  return out
-}
 function coarsen(e: Entry) {
-  const g = e.o.geometry, near = g.index!.array, coarse = coarseIndex(g, CELL)
+  const g = e.o.geometry, near = g.index!.array, coarse: ArrayLike<number> = g.userData.far?.near ?? coarseIndex(g, CELL)
   if (coarse.length > near.length * 0.8) return // already plain
   const all = new Uint32Array(near.length + coarse.length)
   all.set(near)
@@ -285,7 +265,8 @@ function shades(c: THREE.Vector3, r: number) {
 /** Runs after every camera has moved and before the frame is drawn. */
 export function LodController({ warm }: { warm: { done: boolean } }) {
   useFrame(({ camera }) => {
-    if (warm.done) for (const t = performance.now(); queue.length && performance.now() - t < 40;) queue.shift()!()
+    // while the loading screen is up the graphics card compiles shaders: use the wait in long strides
+    for (const t = performance.now(), most = warm.done ? 60 : 160; queue.length && performance.now() - t < most;) queue.shift()!()
     camera.updateMatrixWorld()
     pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (pv.equals(last) && sun.distanceToSquared(env.keyDir) < 1e-5) return

@@ -22,6 +22,30 @@ float rn(vec3 p){
              mix(mix(rh(i+vec3(0,0,1)), rh(i+vec3(1,0,1)), f.x), mix(rh(i+vec3(0,1,1)), rh(i+vec3(1,1,1)), f.x), f.y), f.z);
 }`
 
+/** Old iron: dark metal pitted and streaked with rust, by world position, so no two links or plates look alike. */
+export function patchIron(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (s) => {
+    injectFog(s)
+    s.uniforms.uRockH = { value: rockDetail().height }
+    s.vertexShader = 'varying vec3 vIronW;\n' + s.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+      #ifdef USE_INSTANCING
+        vIronW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vIronW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif`)
+    s.fragmentShader = 'uniform sampler2D uRockH;\nvarying vec3 vIronW;\n' + s.fragmentShader.replace('#include <roughnessmap_fragment>', `
+      vec3 iw = vIronW;
+      float ia = texture2D(uRockH, iw.xz * 0.21 + iw.y * 0.13).r, ib = texture2D(uRockH, vec2(iw.x + iw.z, iw.y * 0.35) * 0.9).r;
+      float rust = smoothstep(0.49, 0.68, ia * 0.6 + ib * 0.4);
+      diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + ib * 0.6), vec3(0.135, 0.064, 0.038) * (0.5 + ib * 0.9), rust * 0.8);
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.95, rust);`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust * 0.85;')
+  }
+  mat.customProgramCacheKey = () => 'iron'
+  return mat
+}
+
 export function patchRock<T extends THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>(mat: T, o: RockOpts): T {
   const { height, normal } = rockDetail()
   const disp = o.disp ?? 0.12

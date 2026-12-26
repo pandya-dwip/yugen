@@ -10,7 +10,7 @@ import { BRIDGE, bridgeDeckY, GROVES, LANTERNS, PLANKS, rockSpots, SHRUBS, TORII
 import { SAKURA, SAKURA_POS } from '../scene/Sakura'
 import { TREE_KINDS } from '../scene/Vegetation'
 import type { TreeOpts } from '../scene/trees'
-import { heightAt, LEVELS, lower, radialT, STAIR_RAIL, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
+import { camBlocks, heightAt, LEVELS, lower, radialT, STAIR_RAIL, STAIRS, stairAt, upper, wallRadius, waterY, type Level } from '../scene/world'
 import { villageBuild } from '../scene/village'
 import { districtsBuild } from '../scene/districts'
 import { expansionBuilds } from '../scene/expansion'
@@ -341,7 +341,7 @@ export function cameraRay(fx: number, fy: number, fz: number, dx: number, dy: nu
   const list = world().solids.filter((o) => o.cam && nearRay(o, fx, fz, dx, dz, maxDist) && !inSolid(o, fx, fy, fz, 0))
   const blocked = (s: number) => {
     const x = fx + dx * s, y = fy + dy * s, z = fz + dz * s
-    return inIsland(x, y, z, pad) || list.some((o) => inSolid(o, x, y, z, pad))
+    return inIsland(x, y, z, pad) || camBlocks.some((f) => f(x, y, z)) || list.some((o) => inSolid(o, x, y, z, pad))
   }
   const N = 22
   let prev = 0

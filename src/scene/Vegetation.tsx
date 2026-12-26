@@ -6,7 +6,9 @@ import { fbm2, noise3, rng } from '../lib/noise'
 import { Cards, leafMaterial, type Tile } from '../lib/foliage'
 import { addWind } from '../lib/wind'
 import { Field, LodMesh, thin, type Inst } from '../lib/lod'
-import { groundBlocks, heightAt, isFree, LEVELS, pondDist, distToPolyline, radialT, waterY, type Level } from './world'
+import { covered, heightAt, isFree, LEVELS, pondDist, distToPolyline, radialT, waterY, type Level } from './world'
+import { grassSpots, scatter } from './turf'
+import { islandTurf } from '../jobs'
 import { mats, TREE_WEIGHT } from './materials'
 import { GROVES, rockSpots, SHRUBS, TREES, type TreeKind } from './placements'
 import { buildTree, type TreeOpts } from './trees'
@@ -27,17 +29,6 @@ function instanced(items: Inst[], g: THREE.BufferGeometry, mat: THREE.Material) 
   mesh.computeBoundingSphere()
   mesh.receiveShadow = true
   return mesh
-}
-
-function scatter(L: Level, count: number, seed: number, accept: (x: number, z: number, r: () => number) => boolean) {
-  const r = rng(seed)
-  const out: [number, number][] = []
-  const R = L.span
-  for (let tries = 0; out.length < count && tries < count * 30; tries++) {
-    const x = L.cx + (r() * 2 - 1) * R, z = L.cz + (r() * 2 - 1) * R
-    if (accept(x, z, r)) out.push([x, z])
-  }
-  return out
 }
 
 // ---------- grass ----------
@@ -76,12 +67,13 @@ export function Grass() {
     const c = new THREE.Color()
     const lawn = LEVELS.map((L) => {
       const r = rng(L.seed * 3), out: Inst[] = []
-      for (const [x, z] of scatter(L, L.veg.grass, L.seed, (x, z, rr) => fbm2(x * 0.33 + 5, z * 0.33, 2) > -0.42 + rr() * 0.2 && isFree(L, x, z, 0.08))) {
+      for (const [x, z] of grassSpots(L, islandTurf(L))) {
         const clump = fbm2(x * 0.4 + 9, z * 0.4, 3) * 0.5 + 0.5, dry = fbm2(x * 0.13 + 40, z * 0.13, 2) * 0.5 + 0.5
         // short on the lawns, long and wild at the rims and by the water
         const wild = Math.max(0, radialT(L, x, z) - 0.82) * 1.5 + (waterNear(L, x, z) < 1.8 ? 0.1 : 0)
         const h = 0.085 + clump * 0.13 + wild * 0.8 + r() * 0.06
         c.setHSL(0.2 + (L.veg.hue ?? 0) * 0.6 + clump * 0.035 - dry * 0.035 + r() * 0.02, 0.46 + r() * 0.1 - dry * 0.05, 0.185 + clump * 0.035 + dry * 0.045 + r() * 0.03)
+        if (L.veg.shade) c.offsetHSL(0, -0.3 * L.veg.shade, 0).multiplyScalar(L.veg.shade * 1.2)
         out.push({ x, y: heightAt(L, x, z) - 0.03, z, ry: r() * Math.PI * 2, s: 0.8 + r() * 0.6, sy: h * 1.25, tilt: (r() - 0.5) * 0.25, color: c.clone() })
       }
       return out
@@ -92,7 +84,7 @@ export function Grass() {
       const r = rng(L.seed * 7)
       for (const [x, z] of scatter(L, Math.round(L.veg.reeds * 0.4), L.seed + 1, (x, z) => {
         const w = waterNear(L, x, z)
-        return w > 0.94 && w < 1.25 && fbm2(x * 0.7 + 3, z * 0.7, 2) > 0 && radialT(L, x, z) < 0.96 && isFree(L, x, z, 0.8) === w >= 1.12 && !groundBlocks.some((b) => (!b.L || b.L === L) && b.fn(x, z))
+        return w > 0.94 && w < 1.25 && fbm2(x * 0.7 + 3, z * 0.7, 2) > 0 && radialT(L, x, z) < 0.96 && isFree(L, x, z, 0.8) === w >= 1.12 && !covered(L, x, z)
       })) {
         c.setHSL(0.24 + r() * 0.05, 0.36, 0.29 + r() * 0.08)
         reeds.push({ x, y: heightAt(L, x, z) - 0.05, z, ry: r() * Math.PI * 2, s: 1 + r() * 0.6, sy: 0.65 + r() * 0.7, tilt: (r() - 0.5) * 0.2, color: c.clone() })

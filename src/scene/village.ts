@@ -3,13 +3,14 @@
 // whole village) and records, from the same calls, collision proxies, walkable surfaces, grass-free ground,
 // ground paint and lantern glows — what you see and what you walk on come from one place.
 import * as THREE from 'three'
-import { mergeGeometries, share, taperedTube } from '../lib/geometry'
+import { mergeGeometries, taperedTube } from '../lib/geometry'
 import { rng } from '../lib/noise'
 import { mats } from './materials'
 import { andon, barrels, bucket, footing, gableRoof, hedge, hipRoof, flagstone, kanban, kasaGeo, layPaths, koshi, leafBall, machiya, noren, pentRoof, potted, railing, shoji, timberWalls, windowPane } from './carpentry'
 import { groundBlocks, heightAt, upper, VDIR, village, vl, vStairY, VSTAIRS, vYaw, wallRadius, type Level, type V2 } from './world'
 import type { Solid, Surf } from '../explore/collision'
 import type { TreeKind } from './placements'
+import { finished } from '../lib/finish'
 
 export { gableRoof, hipRoof, koshi, noren, windowPane }
 
@@ -32,27 +33,34 @@ function norm(g: THREE.BufferGeometry) {
   if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2))
   return n
 }
-/** box-project uvs from world position (non-indexed geometry, flat faces): one texture tile per `m` metres */
-function worldUV(g: THREE.BufferGeometry, m: number) {
-  const p = g.attributes.position, uv = g.attributes.uv, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
-  for (let i = 0; i < p.count; i += 3) {
-    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2)
-    const n = b.clone().sub(a).cross(c.clone().sub(a)), ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z)
-    for (let j = 0; j < 3; j++) {
-      const x = p.getX(i + j), y = p.getY(i + j), z = p.getZ(i + j)
-      if (ay >= ax && ay >= az) uv.setXY(i + j, x / m, z / m)
-      else if (ax >= az) uv.setXY(i + j, z / m, y / m)
-      else uv.setXY(i + j, x / m, y / m)
-    }
-  }
-  uv.needsUpdate = true
-}
 /** dev only: every stair-like ramp and spiral as built, in world space, for the navigation audit (window.stairs) */
 export const STAIR_LOG: ({ kind: string; a: [number, number, number]; b: [number, number, number]; hw: number } | { kind: 'spiral'; c: [number, number]; rIn: number; rOut: number; y0: number; y1: number; a0: number; span: number })[] = []
 if (import.meta.env.DEV) Object.assign(window, { stairs: STAIR_LOG })
 export const inBox = (b: WBox, x: number, z: number) => {
   const dx = x - b.x, dz = z - b.z
   return Math.abs(dx * b.c + dz * b.s) < b.hw && Math.abs(-dx * b.s + dz * b.c) < b.hd
+}
+/** is a point under any of these boxes? They are sorted into 4 m squares on first use; grass asks a million times */
+export function covers(boxes: () => WBox[]) {
+  let cells: Map<number, WBox[]> | undefined
+  const key = (i: number, j: number) => (i + 512) * 1024 + j + 512
+  return (x: number, z: number) => {
+    if (!cells) {
+      const m = new Map<number, WBox[]>()
+      for (const b of boxes()) {
+        const r = Math.hypot(b.hw, b.hd)
+        for (let i = Math.floor((b.x - r) / 4); i <= Math.floor((b.x + r) / 4); i++) for (let j = Math.floor((b.z - r) / 4); j <= Math.floor((b.z + r) / 4); j++) {
+          const k = key(i, j), l = m.get(k)
+          if (l) l.push(b)
+          else m.set(k, [b])
+        }
+      }
+      cells = m
+    }
+    const list = cells.get(key(Math.floor(x / 4), Math.floor(z / 4)))
+    if (list) for (const b of list) if (inBox(b, x, z)) return true
+    return false
+  }
 }
 /** a box whose top slopes from hBack (z = −d/2) to hFront (z = +d/2), bottom at 0 */
 export function wedge(w: number, d: number, hFront: number, hBack: number) {
@@ -251,11 +259,7 @@ export class Kit {
       for (const t of [1, 2]) if (tris(tiers[t]) < 1500) tiers[0].push(...tiers[t].splice(0))
       return tiers.flatMap((list, t) => {
         if (!list.length) return []
-        const flat = mergeGeometries(list)!
-        if (mat.userData.uvm) worldUV(flat, mat.userData.uvm)
-        const g = share(flat)
-        g.computeBoundingSphere()
-        return [{ mat, geo: g, ...TIERS[t] }]
+        return [{ mat, geo: finished(mergeGeometries(list)!, mat.userData.uvm), ...TIERS[t] }]
       })
     })
   }
@@ -956,7 +960,7 @@ function build() {
   }
 }
 
-groundBlocks.push({ L: village, fn: (x, z) => villageBuild().clear.some((b) => inBox(b, x, z)) })
+groundBlocks.push({ L: village, fn: covers(() => villageBuild().clear) })
 export const inVillageBed = (b: WBox, x: number, z: number) => inBox(b, x, z)
 
 // ---------- water: the river's fall off the far rim, and the cascade from the sanctuary cliff ----------

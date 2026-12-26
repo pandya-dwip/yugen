@@ -15,6 +15,7 @@ import { Explorer } from '../explore/Explorer'
 import { Inhabitants } from '../explore/Inhabitants'
 import { Wildlife } from '../wildlife/Wildlife'
 import { Village } from './VillageScene'
+import { DragonHail } from './DragonHailScene'
 import { Weather } from './Weather'
 import { LodController, shaped } from '../lib/lod'
 
@@ -46,7 +47,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
         ref={controls}
         makeDefault
         minDistance={2.2}
-        maxDistance={200}
+        maxDistance={620} // far enough out for every island to fit in one picture
         minZoom={1}
         maxZoom={1}
         minPolarAngle={0.08}
@@ -77,6 +78,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       <Sakura />
       <Homes />
       <Village />
+      <DragonHail />
       <Props />
       <LanternLights />
       <Atmosphere />

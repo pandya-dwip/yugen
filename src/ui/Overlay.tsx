@@ -26,7 +26,7 @@ export function Overlay({ controls }: { controls: RefObject<CameraControls | nul
   }, [])
 
   // in Explore Mode the same buttons drive the follow camera
-  const zoom = (k: number) => (exploring ? (explore.req.zoom -= k * 0.25) : controls.current?.dolly(k, true))
+  const zoom = (k: number) => (exploring ? (explore.req.zoom -= k * 0.25) : controls.current?.dolly(k * Math.max(1, controls.current.distance / 60), true)) // longer steps from further away
   const reset = () => (exploring ? (explore.req.resetCam = true) : controls.current?.setLookAt(...HOME.pos, ...HOME.target, true))
   const toggleFs = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
 

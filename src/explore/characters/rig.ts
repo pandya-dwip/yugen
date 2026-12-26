@@ -81,8 +81,25 @@ export interface CharacterDef {
   bound?: number
 }
 
-const bakes = new Map<string, { baked: Baked; lift: number; far?: THREE.BufferGeometry }>()
+export interface Figure { baked: Baked; lift: number; far?: THREE.BufferGeometry }
+const bakes = new Map<string, Figure>()
 const FAR_Q = 0.3
+/** a figure modelled ahead of time by a worker */
+export const keepFigure = (id: string, f: Figure) => void (bakes.has(id) || bakes.set(id, f))
+function farFigure(def: CharacterDef) {
+  detail.q = FAR_Q
+  try {
+    const m = new Model()
+    def.build(m)
+    return m.bakeFar()
+  } finally {
+    detail.q = 1
+  }
+}
+export function bakeFigure(def: CharacterDef): Figure {
+  const m = new Model(), lift = def.build(m)
+  return { baked: m.bake(), lift, far: farFigure(def) }
+}
 
 export function makeRig(def: CharacterDef, islander = false): NpcRig {
   // geometry is modelled once and shared by the island inhabitant and the playable instance
@@ -117,16 +134,7 @@ export function makeRig(def: CharacterDef, islander = false): NpcRig {
   for (const [k, g] of baked.meshes) near.push(surface(g, mats[k]))
   let far: THREE.SkinnedMesh | undefined
   if (islander) {
-    if (!hit.far) {
-      detail.q = FAR_Q
-      try {
-        const m = new Model()
-        def.build(m)
-        hit.far = m.bakeFar()
-      } finally {
-        detail.q = 1
-      }
-    }
+    hit.far ??= farFigure(def)
     far = surface(hit.far, mats.cloth)
     const g = hit.far
     // close up the stand-in only draws into the shadow map
