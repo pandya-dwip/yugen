@@ -25,6 +25,7 @@ float rn(vec3 p){
 export function patchRock<T extends THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>(mat: T, o: RockOpts): T {
   const { height, normal } = rockDetail()
   const disp = o.disp ?? 0.12
+  mat.userData.moss = o.moss ?? 0.6
   mat.onBeforeCompile = (s) => {
     injectFog(s)
     s.uniforms.uRockH = { value: height }

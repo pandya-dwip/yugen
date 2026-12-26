@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, share, rockGeometry, taperedTube } from '../lib/geometry'
+import { Field } from '../lib/lod'
 import { addWind, windTime } from '../lib/wind'
 import { heightAt, lower, STAIR_RAIL, STAIRS, stairAt, upper, type Level } from './world'
 import { casts, geo, mats } from './materials'
@@ -204,33 +205,13 @@ function Stairs() {
 }
 
 // ---------- rocks ----------
+const ROCKS = [[1, 1, 0.6], [7, 1, 0.75], [13, 2, 0.5]]
 function Rocks() {
-  const variants = useMemo(() => [rockGeometry(1, 1, 0.6), rockGeometry(7, 1, 0.75), rockGeometry(13, 2, 0.5)], [])
-  const spots = rockSpots()
-  const refs = [useRef<THREE.InstancedMesh>(null), useRef<THREE.InstancedMesh>(null), useRef<THREE.InstancedMesh>(null)]
-  const groups = useMemo(() => [0, 1, 2].map((v) => spots.filter((_, i) => i % 3 === v)), [spots])
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler()
-    groups.forEach((list, v) => {
-      list.forEach((s, i) => {
-        e.set(0, s.ry ?? i * 1.7, 0)
-        q.setFromEuler(e)
-        m.compose(new THREE.Vector3(s.x, heightAt(s.L, s.x, s.z) + (s.dy ?? 0.02), s.z), q, new THREE.Vector3(s.s, s.s * (s.sy ?? 1), s.s))
-        refs[v].current!.setMatrixAt(i, m)
-      })
-      refs[v].current!.instanceMatrix.needsUpdate = true
-      refs[v].current!.computeBoundingSphere()
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups])
-  const M = mats()
-  return (
-    <group>
-      {groups.map((list, v) => (
-        <instancedMesh key={v} ref={refs[v]} args={[variants[v], M.vertexFlat, list.length]} castShadow receiveShadow />
-      ))}
-    </group>
-  )
+  const sets = useMemo(() => ROCKS.map(([seed, detail, moss], v) => ({
+    g: rockGeometry(seed, detail, moss), far: rockGeometry(seed, detail, moss, 1),
+    items: rockSpots().filter((_, i) => i % 3 === v).map((s, i) => ({ x: s.x, y: heightAt(s.L, s.x, s.z) + (s.dy ?? 0.02), z: s.z, ry: s.ry ?? i * 1.7, s: s.s, sy: s.s * (s.sy ?? 1) })),
+  })), [])
+  return <group>{sets.map((s, v) => <Field key={v} items={s.items} g={s.g} far={s.far} mat={mats().vertexFlat} swap={26} cast />)}</group>
 }
 
 // ---------- hero's traces ----------

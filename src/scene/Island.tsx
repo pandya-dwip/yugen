@@ -244,7 +244,7 @@ function groundMaterial(map: THREE.Texture) {
   return m
 }
 
-const nearTop = lod(0, 35), farTop = lod(35), nearBody = lod(0, 60), farBody = lod(60), nearRoots = lod(0, 100)
+const nearTop = lod(0, 14), farTop = lod(14), nearBody = lod(0, 24), farBody = lod(24), nearRoots = lod(0, 35)
 
 export function Island() {
   const data = useMemo(() => {

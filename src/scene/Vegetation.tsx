@@ -1,5 +1,5 @@
 // Grass, reeds, flowers, shrubs, bamboo, ferns and trees — all instanced; leafy plants share one foliage atlas.
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { fbm2, noise3, rng } from '../lib/noise'
@@ -12,22 +12,21 @@ import { GROVES, rockSpots, SHRUBS, TREES, type TreeKind } from './placements'
 import { buildTree, type TreeOpts } from './trees'
 
 // ---------- instancing helper ----------
-function useInstances(ref: React.RefObject<THREE.InstancedMesh | null>, items: Inst[]) {
-  useLayoutEffect(() => {
-    const mesh = ref.current!
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler()
-    items.forEach((it, i) => {
-      e.set(it.tilt ?? 0, it.ry ?? 0, (it.tilt ?? 0) * 0.5)
-      q.setFromEuler(e)
-      const s = it.s ?? 1
-      m.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(s, it.sy ?? s, s))
-      mesh.setMatrixAt(i, m)
-      if (it.color) mesh.setColorAt(i, it.color)
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    mesh.computeBoundingSphere()
-  }, [ref, items])
+/** still instances with their own bounding sphere, so the whole set is skipped when out of view */
+function instanced(items: Inst[], g: THREE.BufferGeometry, mat: THREE.Material) {
+  const mesh = new THREE.InstancedMesh(g, mat, items.length)
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler()
+  items.forEach((it, i) => {
+    e.set(it.tilt ?? 0, it.ry ?? 0, (it.tilt ?? 0) * 0.5)
+    q.setFromEuler(e)
+    const s = it.s ?? 1
+    m.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(s, it.sy ?? s, s))
+    mesh.setMatrixAt(i, m)
+    if (it.color) mesh.setColorAt(i, it.color)
+  })
+  mesh.computeBoundingSphere()
+  mesh.receiveShadow = true
+  return mesh
 }
 
 function scatter(L: Level, count: number, seed: number, accept: (x: number, z: number, r: () => number) => boolean) {
@@ -108,23 +107,34 @@ export function Grass() {
   }, [])
   return (
     <group>
-      {data.lawn.map((items, i) => <Lawn key={i} L={LEVELS[i]} items={items} g={data.tuft} mat={data.mat} />)}
+      {data.lawn.map((items, i) => <Lawn key={i} items={items} g={data.tuft} mat={data.mat} />)}
       <Field items={data.reeds} g={data.reed} mat={data.reedMat} max={95} />
       <LilyPads />
     </group>
   )
 }
 
-/** One island's lawn. Tufts are stored in random order, so drawing fewer of them thins it evenly with distance. */
-function Lawn({ L, items, g, mat }: { L: Level; items: Inst[]; g: THREE.BufferGeometry; mat: THREE.Material }) {
-  const ref = useRef<THREE.InstancedMesh>(null)
-  useInstances(ref, items)
+const PATCH = 15
+/** One island's lawn in square patches, each skipped when out of view. Tufts are stored in random order, so drawing fewer of them thins a patch evenly with distance. */
+function Lawn({ items, g, mat }: { items: Inst[]; g: THREE.BufferGeometry; mat: THREE.Material }) {
+  const patches = useMemo(() => {
+    const cells = new Map<string, Inst[]>()
+    for (const it of items) {
+      const k = Math.floor(it.x / PATCH) + ',' + Math.floor(it.z / PATCH)
+      if (!cells.has(k)) cells.set(k, [])
+      cells.get(k)!.push(it)
+    }
+    return [...cells.values()].map((c) => instanced(c, g, mat))
+  }, [items, g, mat])
+  useEffect(() => () => patches.forEach((p) => void p.dispose()), [patches])
   useFrame(({ camera }) => {
-    const p = camera.position, d = Math.max(0, Math.hypot(p.x - L.cx, p.y - L.topY, p.z - L.cz) - L.span)
-    ref.current!.visible = d < 95 // past the material's cut-off nothing would show
-    ref.current!.count = Math.ceil(items.length * Math.min(1, Math.max(0.12, 1.12 - d / 34)))
+    for (const p of patches) {
+      const d = Math.max(0, camera.position.distanceTo(p.boundingSphere!.center) - p.boundingSphere!.radius)
+      p.visible = d < 95 // past the material's cut-off nothing would show
+      p.count = Math.ceil(p.instanceMatrix.count * Math.min(1, Math.max(0.06, 1.2 - d / 42)))
+    }
   })
-  return <instancedMesh ref={ref} args={[g, mat, items.length]} receiveShadow />
+  return patches.map((p) => <primitive key={p.uuid} object={p} />)
 }
 
 /** lily pads resting on the still ponds, a few with a flower */
@@ -331,6 +341,11 @@ function bambooGeometry(seed: number) {
   culm.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
   culm.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   culm.setIndex(idx)
+  // from afar: a three-sided pole of seven rings
+  const pole = new THREE.BufferGeometry(), far: number[] = []
+  for (let i = 0; i + 5 < rows; i += 5) for (let j = 0; j < 6; j += 2) { const a = i * 6 + j, b = i * 6 + ((j + 2) % 6); far.push(a, a + 30, b, b, a + 30, b + 30) }
+  for (const k of ['position', 'normal', 'color']) pole.setAttribute(k, culm.attributes[k])
+  pole.setIndex(far)
   const lo = new THREE.Color('#4d6f34'), hi = new THREE.Color('#a9bd62')
   for (let i = 0; i < 24; i++) {
     const t = 0.36 + (i / 24) * 0.66, y = H * Math.min(1, t), a = i * 2.4 + r(), d = 0.24 + r() * 0.22, s = 0.62 + r() * 0.34
@@ -338,7 +353,7 @@ function bambooGeometry(seed: number) {
     const top = lo.clone().lerp(hi, Math.min(1, t * 0.8 + (r() - 0.5) * 0.5))
     cards.card('bamboo', p, s, s, (r() - 0.5) * 0.7, a + (r() - 0.5) * 1.5, (r() - 0.5) * 0.5, new THREE.Vector3(Math.cos(a), 0.9, Math.sin(a)).normalize(), top, top, r() < 0.5)
   }
-  return { culm, leaves: cards.geometry() }
+  return { culm, pole, leaves: cards.geometry() }
 }
 
 export function Bamboo() {
@@ -356,8 +371,8 @@ export function Bamboo() {
     const w = 'max(position.y,0.0) * max(position.y,0.0)'
     return {
       sets: groups.map((items, i) => {
-        const { culm, leaves } = bambooGeometry(6 + i * 5)
-        return { items, culm, leaves, far: thin(leaves, 0.5, 1.4) }
+        const { culm, pole, leaves } = bambooGeometry(6 + i * 5)
+        return { items, culm, pole, leaves, far: thin(leaves, 0.5, 1.4) }
       }),
       culmMat: addWind(new THREE.MeshLambertMaterial({ vertexColors: true }), 0.012, w, 0), leafMat: leafMaterial(0.012, w, 1.2),
     }
@@ -366,7 +381,7 @@ export function Bamboo() {
     <group>
       {sets.map((s, i) => (
         <group key={i}>
-          <Field items={s.items} g={s.culm} mat={culmMat} cast />
+          <Field items={s.items} g={s.culm} far={s.pole} mat={culmMat} cast />
           <Field items={s.items} g={s.leaves} far={s.far} mat={leafMat} cast />
         </group>
       ))}

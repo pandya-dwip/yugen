@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { eachWall, footing, gableRoof, hipRoof, koshi, layPaths, leafBall, noren, pentRoof, railing, shoji, timberWalls, yukimi } from './carpentry'
 import { mats } from './materials'
-import { Built } from './VillageScene'
+import { Buildings } from './VillageScene'
 import { CYL6, kasuga, Kit, woodpile } from './village'
 import { LANTERNS } from './placements'
 import { rng } from '../lib/noise'
@@ -181,5 +181,5 @@ export const homesBuild = () => {
 /** both homes: one merged mesh per material per island */
 export function Homes() {
   const b = useMemo(homesBuild, [])
-  return <group>{b.meshes.map((m, i) => <Built key={i} {...m} />)}</group>
+  return <group><Buildings meshes={b.meshes} /></group>
 }

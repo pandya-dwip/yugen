@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { clock, fmt, getSnapshot, periodOf, PRESETS, setCycle, setHour, setPlaying, subscribe } from '../env/time'
 import { getWeatherSnapshot, setAutoWeather, setIntensity, setSound, setWeather, subscribeWeather, weather, WEATHERS, type WeatherId } from '../env/weather'
+import { getWild, setWild, subscribeWild } from '../wildlife/store'
 import { startAudio } from '../env/weatherAudio'
 
 const CYCLES = [1, 3, 6, 12, 24] // real minutes per day
@@ -24,6 +25,7 @@ const Svg = ({ d }: { d: string }) => (
 export function TimePanel() {
   useSyncExternalStore(subscribe, getSnapshot)
   useSyncExternalStore(subscribeWeather, getWeatherSnapshot)
+  const wild = useSyncExternalStore(subscribeWild, getWild)
   const [open, setOpen] = useState(true)
   const minutes = Math.floor(clock.target * 60)
 
@@ -78,6 +80,10 @@ export function TimePanel() {
               ))}
             </select>
           </label>
+          <div className="cycle">
+            <span>Wildlife</span>
+            <button className={'wx-pill' + (wild ? ' active' : '')} aria-pressed={wild} aria-label="Wildlife" onClick={() => setWild(!wild)} title="Show or hide the animals">{wild ? 'On' : 'Off'}</button>
+          </div>
           <div className="weather" role="group" aria-label="Weather">
             <div className="wx-head">
               <span>Weather · <em>{WEATHERS.find((w) => w.id === weather.target)!.label}</em></span>

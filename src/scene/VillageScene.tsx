@@ -5,7 +5,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { rng } from '../lib/noise'
-import { Field, lod, LodMesh, type Inst } from '../lib/lod'
+import { Field, lodBuilt, LodMesh, Whole, type Inst } from '../lib/lod'
 import { puffTexture } from '../lib/textures'
 import { env } from '../env/environment'
 import { FLOWER_KINDS, flowerGeometry, flowerMaterial } from './Vegetation'
@@ -28,9 +28,7 @@ export function Village() {
   }, [])
   return (
     <group>
-      {builds.map((b, j) =>
-        b.meshes.map((m, i) => <Built key={j * 100 + i} {...m} />),
-      )}
+      {builds.map((b, j) => <Buildings key={j} meshes={b.meshes} />)}
       {/* the colossal ancient trees of the Great Tree Village */}
       {ancient.trees.map((t, i) => (
         <group key={i} position={t.at}>
@@ -46,9 +44,20 @@ export function Village() {
   )
 }
 
+/** an island's buildings: a merged mesh per material, and one for them all from afar */
+export function Buildings({ meshes }: { meshes: ReturnType<Kit['meshes']> }) {
+  const whole = useMemo(() => new Whole(), [])
+  return (
+    <>
+      {meshes.map((m, i) => <Built key={i} {...m} whole={whole} />)}
+      <primitive object={whole.mesh} />
+    </>
+  )
+}
+
 /** one merged mesh of a build; fine carpentry is dropped once it would be thinner than a pixel */
-export function Built({ mat, geo, far, cast }: ReturnType<Kit['meshes']>[number]) {
-  const ref = useMemo(() => lod(0, far), [far])
+function Built({ mat, geo, far, cast, whole }: ReturnType<Kit['meshes']>[number] & { whole: Whole }) {
+  const ref = useMemo(() => lodBuilt(far, whole), [far, whole])
   return <mesh ref={ref} geometry={geo} material={mat} castShadow={cast && casts(mat)} receiveShadow />
 }
 

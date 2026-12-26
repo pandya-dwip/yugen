@@ -13,9 +13,10 @@ import { LanternLights, Props } from './Props'
 import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
 import { Inhabitants } from '../explore/Inhabitants'
+import { Wildlife } from '../wildlife/Wildlife'
 import { Village } from './VillageScene'
 import { Weather } from './Weather'
-import { LodController } from '../lib/lod'
+import { LodController, shaped } from '../lib/lod'
 
 export const HOME = { pos: [52, 54, 96] as const, target: [-4, -2, -6] as const }
 
@@ -24,7 +25,7 @@ function SceneReady({ onReady }: { onReady?: () => void }) {
   const frames = useRef(0)
   const fired = useRef(false)
   useFrame(() => {
-    if (fired.current || !onReady || !warm.done) return
+    if (fired.current || !onReady || !warm.done || !shaped()) return
     frames.current += 1
     if (frames.current >= 2) {
       fired.current = true
@@ -59,6 +60,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       />
       <Explorer controls={controls} />
       <Inhabitants />
+      <Wildlife />
       <SkyDome />
       <CloudLayers />
       <DistantIsles />
@@ -77,7 +79,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       <LanternLights />
       <Atmosphere />
       <Weather />
-      <LodController />
+      <LodController warm={warm} />
       <SceneReady onReady={onReady} />
     </>
   )

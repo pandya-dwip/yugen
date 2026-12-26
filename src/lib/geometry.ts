@@ -159,8 +159,8 @@ export function roofGeometry(o: RoofOpts) {
 }
 
 /** Weathered boulder: a sphere cleaved by a handful of fracture planes, vertex-coloured with moss on top, stone below. */
-export function rockGeometry(seed: number, detail = 1, moss = 0.6) {
-  const g = new THREE.IcosahedronGeometry(1, detail + 2) // already non-indexed
+export function rockGeometry(seed: number, detail = 1, moss = 0.6, cuts = detail + 2) {
+  const g = new THREE.IcosahedronGeometry(1, cuts) // already non-indexed
   const p = g.attributes.position as THREE.BufferAttribute
   const v = new THREE.Vector3(), rp = rng(seed * 31 + 7)
   const planes = Array.from({ length: 8 + detail * 2 }, (_, i) => {
