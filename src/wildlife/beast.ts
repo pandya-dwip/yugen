@@ -7,10 +7,10 @@ type RGB = THREE.Color
 
 // ---------- skeleton ----------
 /** bones 0-6 are the trunk, then three per leg in the order left fore, right fore, left hind, right hind */
-export const BODY = 0, CHEST = 1, NECK = 2, NAPE = 3, HEAD = 4, EARL = 5, EARR = 6, TAIL = 7, LEG = 8
+export const BODY = 0, CHEST = 1, NECK = 2, NAPE = 3, HEAD = 4, EARL = 5, EARR = 6, TAIL = 7, LEG = 8, /** the outer half of a long tail, for species that have one */ TIP = 20
 export const leg = (l: number, part: 0 | 1 | 2) => LEG + l * 3 + part
 export interface Frame {
-  chest: V3; neck: V3; nape: V3; head: V3; ear: V3; tail: V3
+  chest: V3; neck: V3; nape: V3; head: V3; ear: V3; tail: V3; tip?: V3
   /** hip/shoulder, knee/elbow, hock/wrist and toe of the left leg; the right one mirrors it */
   fore: [V3, V3, V3, V3]
   hind: [V3, V3, V3, V3]
@@ -57,12 +57,12 @@ export class Skin {
       }
       if (last >= 0) for (let j = 0; j < seg; j++) {
         const a = last + j, b = last + ((j + 1) % seg), e = base + j, f = base + ((j + 1) % seg)
-        this.idx.push(a, b, e, e, b, f)
+        this.idx.push(a, e, b, b, e, f)
       }
       last = base
       if (k === 0 || k === n) {
-        const mid = this.vert(p, c, 0, bones[0], bones[1], wa)
-        for (let j = 0; j < seg; j++) this.idx.push(...(k ? [base + j, base + ((j + 1) % seg), mid] : [base + ((j + 1) % seg), base + j, mid]))
+        const mid = this.vert(p, c, (k ? B : A).m ?? 0, bones[0], bones[1], wa)
+        for (let j = 0; j < seg; j++) this.idx.push(...(k ? [base + ((j + 1) % seg), base + j, mid] : [base + j, base + ((j + 1) % seg), mid]))
       }
     }
   }
@@ -70,6 +70,15 @@ export class Skin {
     const g = new THREE.SphereGeometry(1, seg, Math.max(4, seg - 2)), a = g.attributes.position, v = new THREE.Vector3(), o = this.pos.length / 3
     for (let i = 0; i < a.count; i++) this.vert(v.fromBufferAttribute(a, i).multiply(new THREE.Vector3(...r)).add(new THREE.Vector3(...p)), c, 0, bone, bone, 0)
     for (const i of g.index!.array) this.idx.push(o + i)
+  }
+  /** a thin sheet: rows of points, all rows equally long; drawn from both sides */
+  sheet(rows: { p: V3; c: RGB; b: [number, number, number]; m?: number }[][]) {
+    const base = this.pos.length / 3, v = new THREE.Vector3(), w = rows[0].length
+    for (const row of rows) for (const q of row) this.vert(v.set(...q.p), q.c, q.m ?? 0, ...q.b)
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < w - 1; j++) {
+      const a = base + i * w + j
+      this.idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1)
+    }
   }
   geometry() {
     const g = new THREE.BufferGeometry()
@@ -86,7 +95,7 @@ export class Skin {
 
 // ---------- pose ----------
 /** a pose is a plain list of numbers, so any two can be blended: trunk values, then forward/lift/tilt for each foot */
-export const Y = 0, Z = 1, PITCH = 2, CHY = 3, CHP = 4, NKP = 5, NKY = 6, NPP = 7, HDP = 8, HDY = 9, TLP = 10, TLY = 11, EAR = 12, FOOT = 13, N = 25
+export const Y = 0, Z = 1, PITCH = 2, CHY = 3, CHP = 4, NKP = 5, NKY = 6, NPP = 7, HDP = 8, HDY = 9, TLP = 10, TLY = 11, EAR = 12, FOOT = 13, TPP = 25, TPY = 26, N = 27
 export type Pose = Float32Array
 
 interface Limb { hip: [number, number]; up: number; low: number; foot: [number, number]; toe: [number, number]; aU: number; aL: number; side: number }
@@ -103,6 +112,7 @@ export class Beast {
     const at: V3[] = [[0, f.tail[1], 0], f.chest, f.neck, f.nape, f.head, f.ear, flip(f.ear, -1), f.tail], parent = [-1, BODY, CHEST, NECK, NAPE, HEAD, HEAD, BODY]
     this.bodyY = f.tail[1]
     for (let l = 0; l < 4; l++) legJoints(f, l).slice(0, 3).forEach((p, i) => (at.push(p), parent.push(i ? leg(l, (i - 1) as 0 | 1) : BODY)))
+    if (f.tip) at.push(f.tip), parent.push(TAIL)
     at.forEach((p, i) => {
       const b = new THREE.Bone(), q = parent[i] < 0 ? [0, 0, 0] : at[parent[i]]
       b.position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2])
@@ -135,7 +145,8 @@ export class Beast {
     b[HEAD].rotation.set(p[HDP], p[HDY], 0)
     b[EARL].rotation.set(p[EAR], 0, p[EAR] * 0.5)
     b[EARR].rotation.set(p[EAR], 0, -p[EAR] * 0.5)
-    b[TAIL].rotation.set(p[TLP], 0, p[TLY])
+    b[TAIL].rotation.set(p[TLP], b[TIP] ? p[TLY] : 0, b[TIP] ? 0 : p[TLY])
+    if (b[TIP]) b[TIP].rotation.set(p[TPP], p[TPY], 0)
     for (let l = 0; l < 4; l++) {
       const L = this.limbs[l], q = FOOT + l * 3
       // where the toe is wanted, seen from the tilted body

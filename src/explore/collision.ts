@@ -260,8 +260,8 @@ const overlapsY = (o: { y0: number; y1: number }, y: number, h: number) => y < o
  * Push a vertical capsule (feet y, height h, radius r) out of every solid and cliff wall it overlaps.
  * Mutates and returns p. Pushing gives natural sliding along walls.
  */
-export function pushOut(p: { x: number; z: number }, y: number, h = CHAR_H, r = CHAR_R) {
-  for (const o of world().solids) {
+export function pushOut(p: { x: number; z: number }, y: number, h = CHAR_H, r = CHAR_R, among = world().solids) {
+  for (const o of among) {
     if (o.walk === false || (o.npcId && o.npcId === explore.character) || !overlapsY(o, y, h)) continue
     if (o.k === 'c') {
       const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), m = o.r + r

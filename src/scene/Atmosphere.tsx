@@ -1,11 +1,12 @@
 // Fireflies, sunlit dust and god rays — all GPU-animated, faded in and out by the environment.
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { rng } from '../lib/noise'
 import { puffTexture } from '../lib/textures'
 import { windTime } from '../lib/wind'
 import { env } from '../env/environment'
-import { heightAt, isFree, lower, upper, type Level } from './world'
+import { battle, grandVillage, greatTree, hamlet, heightAt, hollow, isFree, lower, mansion, mountain, pondDist, radialT, sanctuary, spring, upper, village, waterY, type Level } from './world'
 
 const E = env.u
 
@@ -34,10 +35,26 @@ function groundSpot(r: () => number): [number, number, number] {
   return [lower.cx, lower.topY + 1, lower.cz]
 }
 
+/** the other islands' fireflies: over the ponds, along the streams and in the grass around them */
+const GLOW: [Level, number][] = [[greatTree, 55], [mountain, 60], [sanctuary, 40], [village, 32], [grandVillage, 34], [hamlet, 22], [mansion, 24], [hollow, 28], [battle, 34], [spring, 14]]
+const glowSpot = (L: Level) => (r: () => number): [number, number, number] => {
+  for (let k = 0; k < 50; k++) {
+    let x: number, z: number
+    if (r() < 0.35 && L.stream.length > 2) {
+      const i = Math.floor(r() * (L.stream.length - 1)), t = r(), [a, b] = [L.stream[i], L.stream[i + 1]]
+      x = a[0] + (b[0] - a[0]) * t + (r() - 0.5) * 4; z = a[1] + (b[1] - a[1]) * t + (r() - 0.5) * 4
+    } else { const a = r() * Math.PI * 2, d = L.pond.r * (0.4 + r() * 2.6); x = L.pond.x + Math.cos(a) * d; z = L.pond.z + Math.sin(a) * d }
+    if (radialT(L, x, z) < 0.94 && (pondDist(L, x, z) < 1 || isFree(L, x, z, 0.4))) return [x, Math.max(heightAt(L, x, z), waterY(L)) + 0.3 + r() * 1.3, z]
+  }
+  return [L.pond.x, waterY(L) + 0.6, L.pond.z]
+}
+
 /** Night-time fireflies drifting low over the gardens, each with its own blink rhythm. */
 function Fireflies() {
-  const { geo, mat } = useMemo(() => {
+  const { geo, more, mat } = useMemo(() => {
     const geo = points(160, groundSpot, 5)
+    // one cloud per island, so only the ones in view are drawn
+    const more = GLOW.map(([L, n], i) => { const g = points(n, glowSpot(L), 60 + i); g.computeBoundingSphere(); g.boundingSphere!.radius += 1.5; return g })
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -61,9 +78,11 @@ function Fireflies() {
           gl_FragColor = vec4(vec3(1.4, 1.25, 0.45) * a * vA, a * vA);
         }`,
     })
-    return { geo, mat }
+    return { geo, more, mat }
   }, [])
-  return <points geometry={geo} material={mat} renderOrder={5} />
+  const ref = useRef<THREE.Group>(null!)
+  useFrame(() => void (ref.current.visible = E.uFlies.value > 0.001))
+  return <group ref={ref}>{[geo, ...more].map((g, i) => <points key={i} geometry={g} material={mat} renderOrder={5} />)}</group>
 }
 
 /** Fine motes that catch low sunlight (sunrise / golden hour) and drift with the breeze. */

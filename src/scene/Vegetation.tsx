@@ -213,6 +213,12 @@ export function flowerGeometry(kind: FlowerKind) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
   return g
 }
+/** wildflowers of a level: each patch is mostly one plant */
+const flowerCache = new Map<Level, [number, number][]>()
+export const flowerSpots = (L: Level) => {
+  if (!flowerCache.has(L)) flowerCache.set(L, scatter(L, L.veg.flowers, L.seed + 5, (x, z, rr) => fbm2(x * 0.42 + 2, z * 0.42, 2) > 0.16 + rr() * 0.22 && isFree(L, x, z, 0.4)))
+  return flowerCache.get(L)!
+}
 export const flowerMaterial = () => addWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.1, undefined, undefined, 80)
 
 export function Flowers() {
@@ -222,7 +228,7 @@ export function Flowers() {
     for (const L of LEVELS) {
       const r = rng(L.seed * 11), pal = (L.veg.palette ?? palette).map((h) => new THREE.Color(h))
       // drifts: each patch is mostly one plant in one colour
-      for (const [x, z] of scatter(L, L.veg.flowers, L.seed + 5, (x, z, rr) => fbm2(x * 0.42 + 2, z * 0.42, 2) > 0.16 + rr() * 0.22 && isFree(L, x, z, 0.4))) {
+      for (const [x, z] of flowerSpots(L)) {
         const pick = fbm2(x * 0.16 + L.seed, z * 0.16 + 4, 2) * 0.5 + 0.5, stray = r() > 0.82
         const k = stray ? Math.floor(r() * 4) : Math.floor(pick * 9.7) % 4, c = stray ? Math.floor(r() * pal.length) : Math.floor(pick * 23) % pal.length
         groups[waterNear(L, x, z) < 1.6 ? 2 : k].push({ x, y: heightAt(L, x, z) - 0.01, z, ry: r() * 6.3, s: 0.75 + r() * 0.6, color: pal[c] })
@@ -265,8 +271,10 @@ const TWINS: Partial<Record<TreeKind, Partial<TreeOpts>>> = {
   pine: { seed: 27, limbs: 7 }, cedar: { seed: 75, height: 8.6, spread: 1.4 }, maple: { seed: 77 }, green: { seed: 38, height: 4.6 },
 }
 
-export function Trees() {
-  const sets = useMemo(() => {
+let treeCache: ReturnType<typeof makeTrees> | undefined
+/** every scattered tree: its shapes and where they stand (built once, also read for the birds' perches) */
+export const treeSets = () => (treeCache ??= makeTrees())
+function makeTrees() {
     const mat = canopyMat()
     return [...new Set(TREES.map((t) => t.kind))].flatMap((kind) => {
       const all: Inst[] = TREES.filter((t) => t.kind === kind).map((t) => ({ x: t.x, y: t.y ?? heightAt(t.L, t.x, t.z), z: t.z, ry: t.rot ?? 0, s: t.s ?? 1 }))
@@ -274,7 +282,10 @@ export function Trees() {
       const make = (o: TreeOpts, items: Inst[]) => ({ ...buildTree(o), items, mat })
       return twin ? [make(TREE_KINDS[kind], all.filter((_, i) => i % 2 === 0)), make({ ...TREE_KINDS[kind], ...twin }, all.filter((_, i) => i % 2 === 1))] : [make(TREE_KINDS[kind], all)]
     })
-  }, [])
+}
+
+export function Trees() {
+  const sets = useMemo(treeSets, [])
   return (
     <group>
       {sets.map((s, i) => (

@@ -40,9 +40,10 @@ function koiGeometry() {
 }
 
 function koiMaterial() {
-  const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true })
+  const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, forceSinglePass: true }) // two passes would look the program up again every frame
   m.onBeforeCompile = (s) => {
     injectFog(s)
+    Object.assign(s.uniforms, { uSnow: { value: 0 }, uWet: { value: 0 } }) // no snow settles under water
     s.vertexShader = `attribute float mark; attribute vec4 swim; attribute vec2 kind;
       varying float vMark, vUnder; varying vec3 vRest; varying vec2 vKind;\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vMark = mark; vRest = position; vKind = kind;

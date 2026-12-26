@@ -95,6 +95,29 @@ function thunder(delay: number, loud: number) {
 }
 weather.onBolt = thunder
 
+/** A small bird's call: a few quick whistles. `near` 0-1 sets the loudness; kind 0 sparrow, 1 white-eye, 2 tit. */
+export function chirp(near: number, kind: number) {
+  if (!ctx || !weather.sound || ctx.state !== 'running' || near <= 0) return
+  const c = ctx, g = c.createGain(), o = c.createOscillator(), n = 2 + Math.floor(Math.random() * 3), vol = 0.022 * near * near, base = [3300, 4300, 3900][kind] * (0.94 + Math.random() * 0.12)
+  const t0 = c.currentTime + 0.02
+  let t = t0
+  g.gain.value = 0 // a new gain stands at full volume until its first event
+  g.gain.setValueAtTime(0, t)
+  for (let i = 0; i < n; i++) {
+    const len = [0.07, 0.11, 0.09][kind] * (0.8 + Math.random() * 0.4), up = kind === 2 ? (i % 2 ? 0.76 : 1.12) : 1 + Math.random() * 0.15
+    o.frequency.setValueAtTime(base * up * 1.22, t)
+    o.frequency.exponentialRampToValueAtTime(base * up * (kind === 1 ? 1.1 : 0.84), t + len)
+    g.gain.linearRampToValueAtTime(vol, t + len * 0.25)
+    g.gain.linearRampToValueAtTime(0, t + len)
+    t += len + 0.05 + Math.random() * 0.06
+    g.gain.setValueAtTime(0, t)
+  }
+  o.connect(g).connect(master)
+  o.start(t0)
+  o.stop(t + 0.05)
+  o.onended = () => (o.disconnect(), g.disconnect())
+}
+
 /** Ease the beds toward the current weather (~10 times a second is plenty). */
 export function tickAudio(dt: number) {
   if (!ctx || (since += dt) < 0.1) return

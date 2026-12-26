@@ -1,6 +1,6 @@
-# Yūgen – Wildlife milestone: what is done, what remains
+# Yūgen – Wildlife milestone: finished
 
-Read this first, then `src/wildlife/`. Stage 1 (performance headroom, koi, deer) is complete. Everything under "Remaining" is not started.
+All ten species groups are in the world. This file records what exists, how it was checked and what is worth knowing before changing it.
 
 ## Rules from the owner
 
@@ -13,79 +13,55 @@ Read this first, then `src/wildlife/`. Stage 1 (performance headroom, koi, deer)
 - Port 4003 is the owner's dev server: test against it, do not stop it. Port 5173 belongs to another project.
 - Commit or push only when asked.
 
-## Done
+## Animals
 
-### Animals
-| | Where | Count |
+| Species | Where | Behaviour |
 |---|---|---|
-| Sika deer | Great Tree 5, Mountain River 4 + 3, Hollow Mountain 2 (central garden) + 2 (lawn by the entrance), Natural Sanctuary (`sanctuary`) 3 | 19 |
-| Koi | upper, mansion, sanctuary, greatTree, village, hamlet, grandVillage, hollow, battle ponds | 47 |
+| Sika deer | Great Tree, Mountain River, Hollow Mountain, Natural Sanctuary | graze, look, walk, rest, alert, run |
+| Fox | Great Tree, Hollow Mountain, Upper Sanctuary | sit, walk, sniff, sleep; watches the player, then leaves; hides in shrubs |
+| Cats (tabby, calico, black, white, ginger) | Grand Village | sit, loaf, sleep, stretch, walk; calm near the player, sometimes come over |
+| Japanese macaque | Great Tree, Mountain River | sit, eat, groom, play, climb rocks, sleep |
+| Koi | nine ponds | swim by the depth of the pond, scatter |
+| Ducks (spot-billed, mallard drake and hen) | village, Great Tree, sanctuary, battle, mansion, mountain | swim, float, dabble, preen, flap, sleep, visit the bank |
+| Turtles | seven ponds | swim, come up for air, bask on low stones on dry days |
+| Red-crowned cranes | Mountain River | fly loops, land, walk, feed, dance; roost at night and in heavy rain |
+| Sparrows, white-eyes, tits | Grand Village, Great Tree, Hollow Mountain, Upper Sanctuary, Battle Island | perch, look, hop, peck, chirp, fly off as a flock |
+| Butterflies (six kinds), dragonflies (three) | flowers; ponds and streams | dry daylight only; make way for the player |
+| Fireflies | ponds, streams and gardens of all these islands | at night |
 
-- Deer: graze, look, stand, walk, rest, alert, run. Mostly graze in the morning and evening, rest at midday and night, walk less in rain. Heads go up at about 9 m; they run at 3.6 m, or 6.5 m if the player is running.
-- Koi: six colour types, swim depth follows the pond bed, scatter when the player is within 1.7 m, slower at night and in snow.
-- On/off switch: "Wildlife" in the time panel (not saved between visits).
+The tables at the top of `src/wildlife/Wildlife.tsx` set places and numbers. The on/off button in the time panel hides the animals and stops their updates; it does not rebuild them.
 
-### Files
-- `src/wildlife/beast.ts` – reusable four-legged animal: `Skin` (lofts a body from rings with colours and bone weights), `Beast` (skeleton, planted feet through two-bone IK), `gait()`, pose indices. A pose is a `Float32Array(N)`, so any two poses blend.
-- `src/wildlife/deer.ts` – deer shape, coat shader, poses. **Copy this file's structure for a new quadruped.**
-- `src/wildlife/herd.ts` – deer behaviour, movement, detail by distance, reaction to the player.
-- `src/wildlife/habitat.ts` – `roam()` gives checked land spots joined by checked straight walks; `Pool` is a pond depth map.
-- `src/wildlife/koi.ts` – one `InstancedMesh` for all koi, animated in the vertex shader.
-- `src/wildlife/Wildlife.tsx` – mounts everything, one `useFrame` at priority 0.8. Homes and ponds are tables at the top (`HERDS`, `PONDS`).
-- `src/wildlife/store.ts` – the on/off setting.
+## Files (`src/wildlife/`)
+- `beast.ts` – skinned four-legged animal with planted feet; `Skin` lofts bodies from rings. A pose is a `Float32Array(N)`.
+- `deer.ts`, `fox.ts`, `cat.ts`, `macaque.ts` – one `Species` object each (shape, poses, habits). `fur.ts` – coats. **Copy one of these for a new quadruped.**
+- `herd.ts` – behaviour, movement, detail by distance and reaction to the player, for every `Species`.
+- `puppet.ts` – many small animals in one draw call, posed in the vertex shader. Used by `birds.ts`, `ducks.ts`, `turtles.ts`, `cranes.ts`. All plumages of a kind must have the same number of vertices (dev prints an error otherwise).
+- `insects.ts` – butterflies and dragonflies, moved entirely on the GPU. `koi.ts` – koi.
+- `habitat.ts` – `clear`, `roam`, `perches`, `Pool`: checked places to live. `store.ts` – the on/off setting.
+- Outside the folder: `Fireflies` in `src/scene/Atmosphere.tsx`, `chirp` in `src/env/weatherAudio.ts`, small exports in `Props.tsx` and `Vegetation.tsx`, an optional list argument for `pushOut` in `src/explore/collision.ts`.
 
-### Performance work
-- `src/lib/lod.tsx`: shadow casters whose shadow cannot reach the view are skipped (`shades`); buildings get a coarse shape past 45 m and in the shadow map (`coarsen`); past 60 m an island's buildings become one mesh (`Whole`). This is prepared behind the loading screen, about 1.3 s extra in dev.
-- Grass is drawn in 15 m patches, rocks are culled one by one, bamboo has a far shape, terrain switches to its far shape sooner.
+## Fixed on the way
+- Lofted bodies, including the earlier deer, were inside out, so they were lit from the wrong side.
+- The deer's tail swung into its body when alert or running.
+- Every bird call opened with a 20 ms beep at full volume; turtles never left their stones in free camera; snow settled on koi under water.
+- Bones of animals out of view were recalculated on every frame, and see-through two-sided materials (koi too) looked their shader up again on every frame.
 
-### Measurements (Intel UHD, 1280×720, averaged over five directions, ms: ordinary frame / frame that redraws shadows)
-| View | Before, GPU | Now with animals, GPU | Before, CPU draw | Now with animals, CPU draw |
-|---|---|---|---|---|
-| Grand Village | 7.3 / 10.4 | 9.0 / 10.5 | 6.2 / 10.0 | 5.0 / 6.9 |
-| Upper Sanctuary | 10.5 / 15.7 | 11.7 / 14.5 | 6.8 / 12.9 | 7.8 / 11.1 |
-| Great Tree | 10.4 / 15.6 | 9.8 / 12.8 | 6.8 / 12.5 | 6.3 / 8.9 |
-| Mansion | 8.9 / 14.7 | 9.0 / 12.2 | 5.3 / 11.6 | 5.6 / 9.5 |
+## Measured (Intel UHD, headless Chrome, dev build, 1280×720, resolution locked)
+- GPU, wildlife on minus off, median per direction, averaged over five directions: 0.0–0.8 ms on most views, 1.1 ms at the Great Tree at night. One noisy run gave 1.8 ms for Upper Sanctuary; three other runs of that view gave 0.5–0.7 ms.
+- CPU: 0.3–0.9 ms of animal logic, plus 0.2–1.4 ms of extra drawing. These run alongside the GPU, which sets the frame time here. Added together they can pass 2 ms in the busiest views.
+- Whole frames drawn back to back, on minus off: ordinary frames 0.2–1.4 ms, frames that redraw shadows −1.5 to +2.7 ms. Single directions and shadow frames vary by several ms between runs.
 
-- Animals on versus off, same page: up to 1.2 ms GPU on an ordinary frame, 1.0 ms on a shadow frame. Deer and koi logic is about 0.1 ms.
-- Shadow frames are mostly cheaper, which was the main source of stutter. Ordinary frames are not clearly faster.
-- Real-play frame times vary by ±10 ms between runs. Compare old and new back to back, with the resolution locked (it adapts by itself), and prefer the `EXT_disjoint_timer_query_webgl2` GPU timer.
+## Checked
+- 1.4 million simulated animal steps on the final code (7.4 million before it), at four hours, dry and in rain, with and without a player: no invalid numbers, no jumps; crane landings and take-offs all completed. Overlaps and steps on unsuitable ground at most 0.3 %, mostly ducks passing each other.
+- By eye, close up: all 13 kinds of animal in seven conditions (morning, noon, evening, night, rain, snow, storm). Sparrows, white-eyes and tits in flight. Insects confirmed by comparing frames with and without them: out from morning to evening, none at night or in rain, snow or storm.
+- Sound output recorded and measured (nobody has listened to it): bird calls sit at the right pitch and soften with distance; they come by day, none at night or in rain.
+- Reactions to a real player: deer and fox run, the fox hides, cats stay, ducks swim off, a flock takes off.
+- All 16 conversations, 7 shops, 8 characters, three cameras, walk, run, sprint, double jump, NPC movement and the on/off button through real key and mouse events. Type check and production build pass.
 
-### Checked
-- 1.2 million simulated deer steps over four hours of the day: never off valid ground, no jumps, rare overlaps (56).
-- Koi: 83 of 56,400 samples touched very shallow water or the pond bed.
-- All 16 conversations, the tested shops, character switching and NPC routines still work. Type check and production build pass.
-- **Not checked:** wildlife in rain, snow and storm by eye; deer at night by eye; the on/off button by clicking.
+## Known limits
+- Cats and foxes do not look for shelter: they sleep in the open in rain and snow too.
+- Finding all homes adds about 1.5 s to loading in the dev build.
+- Hollow Mountain has little open ground: its foxes have no shrub to hide in, and its deer can be cornered. Its terraces stand 5–18 m above what `heightAt` returns: check placements there with `surfaceAt`.
+- Land animals do not collide with the player.
 
-### Known limits of stage 1
-- The Hollow Mountain herds and the second Mountain herd have only 3–5 spots, so a chased deer can be cornered and the player can walk up to it. Hollow Mountain's terraces stand 5–18 m above the terrain that `heightAt` returns: check placements there with `surfaceAt`.
-- Deer do not collide with the player.
-- `herd.ts` is written for deer (it imports `deerPose`, `WALK`, `RUN`, `EASE`, `STRIDE`). For foxes, cats and macaques, pass those in as a species object instead of copying the file.
-
-## Remaining
-
-Suggested order. Measure after each group.
-
-1. **Japanese fox** (Great Tree, Hollow Mountain, Upper Sanctuary): sit, walk, observe; watches the player, then leaves; sometimes disappears into shrubs (`SHRUBS` in `src/scene/placements.ts`). Use `Beast`.
-2. **Village cats** (Grand Village houses, market, gardens): several coats (tabby, calico, black, white, ginger); sit, sleep, stretch, walk; relaxed near the player and sometimes approach; rest at set times.
-3. **Japanese macaque** (Great Tree, mountain and forest): sit, walk, climb suitable rocks (`rockSpots`), groom or play together. Red face, short tail, thick grey-brown fur.
-4. **Ducks** (ponds): swim, float, rest, sometimes on the bank. Use `Pool`.
-5. **Freshwater turtles** (ponds): slow swim, rest on rocks.
-6. **Cranes** (Mountain River, open sky): smooth looping flight, natural wing beat, sometimes land. White with black neck and wing tips, red crown.
-7. **Small birds** (Grand Village, Great Tree, Hollow Mountain, Upper Sanctuary, Battle Island): perch on roofs, branches and fences, look, hop, chirp, fly off in small groups when the player is near. Mostly daytime. Limit how many move at once.
-8. **Butterflies** (flowers, sakura, gardens; Grand Village, Mountain River, Upper Sanctuary, Battle Island): irregular flight, several colours, daytime, drift away from the player. One instanced mesh, animated on the GPU.
-9. **Dragonflies** (ponds and rivers): dart and hover. Same approach as butterflies.
-10. **Fireflies**: already exist on the upper and lower islands only (`Fireflies` in `src/scene/Atmosphere.tsx`, night fade through `uFlies`). Extend to ponds and gardens on other islands.
-
-### For every species
-- Tie to the existing `clock.current` (`src/env/time.ts`) and `weather.cur` (`src/env/weather.ts`). No second time system.
-- Keep off paths, NPC trails, buildings and other animals. Aquatic animals stay in water, flying ones in sensible bounds.
-- Freeze or hide by distance as `herd.ts` does, and use a light shape when far.
-- Put meshes in the scene at mount so their shaders compile behind the loading screen, and dispose of them in the cleanup in `Wildlife.tsx`.
-
-### Final testing
-- Each species on its islands at morning, noon, evening and night, and in rain, snow and storm.
-- GPU time with wildlife on versus off (at most 2 ms).
-- Conversations, shops, NPC routines, character switching, all three camera modes, double jump and sprint.
-- `npx tsc -p tsconfig.json --noEmit` and `npm run build`.
-
-In dev, `window.wild` exposes the herds, koi and their group; `window.clock`, `window.cc` (camera), `window.gl` and `window.__renderFrame()` are useful for scripts.
+In dev, `window.wild` exposes every group of animals; `window.clock`, `window.cc` (camera), `window.gl`, `setWeather()` and `window.__renderFrame()` are useful for scripts.

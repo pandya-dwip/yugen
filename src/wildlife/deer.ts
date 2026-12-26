@@ -1,16 +1,17 @@
 // Sika deer 鹿: chestnut summer coat with rows of white spots, dark line down the back, white rump; stags carry antlers.
 import * as THREE from 'three'
 import { injectFog } from '../env/heightFog'
+import type { Species } from './herd'
 import { BODY, CHEST, CHP, CHY, EAR, EARL, EARR, FOOT, HDP, HDY, HEAD, leg, NAPE, NECK, NKP, NPP, PITCH, Skin, TAIL, TLP, TLY, Y, Z, gait, type Frame, type Pose, type Ring, type V3 } from './beast'
 
-export const DEER: Frame = {
+const DEER: Frame = {
   chest: [0, 0.8, 0.12], neck: [0, 0.82, 0.36], nape: [0, 0.97, 0.5], head: [0, 1.135, 0.6], ear: [0.045, 1.2, 0.595], tail: [0, 0.83, -0.57],
   fore: [[0.1, 0.72, 0.33], [0.1, 0.55, 0.25], [0.092, 0.31, 0.3], [0.092, 0, 0.32]],
   hind: [[0.1, 0.74, -0.37], [0.11, 0.55, -0.25], [0.092, 0.365, -0.465], [0.092, 0, -0.41]],
 }
 const C = (h: string) => new THREE.Color(h)
 
-export function deerGeometry(stag: boolean, fine: boolean) {
+function deerGeometry(stag: boolean, fine: boolean) {
   const s = new Skin(), seg = fine ? 14 : 7, sub = fine ? 3 : 1, small = fine ? 8 : 5
   const back = C('#4f3019'), coat = C('#8a5631'), pale = C('#c9ab86'), cream = C('#e9dfcc'), leggy = C('#8f6843'), dark = C('#1d1512'), grey = C('#7d5d43')
   const ring = (y: number, z: number, r: [number, number, number], c: [THREE.Color, THREE.Color, THREE.Color], b: [number, number, number], m = 0, x = 0): Ring => ({ p: [x, y, z], r, c, b, m })
@@ -97,7 +98,7 @@ export function deerGeometry(stag: boolean, fine: boolean) {
 }
 
 /** short coat with a grain, and the sika's rows of white spots, painted on the resting shape so they move with the skin */
-export function deerMaterial(tint: string, spots: number) {
+function deerMaterial(tint: string, spots: number) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, color: tint })
   const u = { value: spots }
   m.onBeforeCompile = (s) => {
@@ -126,16 +127,16 @@ export function deerMaterial(tint: string, spots: number) {
 }
 
 // ---------- poses ----------
-export type Act = 'stand' | 'graze' | 'look' | 'alert' | 'rest' | 'walk' | 'run'
+type Act = 'stand' | 'graze' | 'look' | 'alert' | 'rest' | 'walk' | 'run'
 /** seconds taken to ease into each act */
-export const EASE: Record<Act, number> = { stand: 0.6, graze: 1, look: 0.7, alert: 0.22, rest: 1.7, walk: 0.45, run: 0.22 }
-export const WALK = 0.75, RUN = 6
+const EASE: Record<Act, number> = { stand: 0.6, graze: 1, look: 0.7, alert: 0.22, rest: 1.7, walk: 0.45, run: 0.22 }
+const WALK = 0.75, RUN = 6
 const WALK_REACH = 0.19, WALK_DUTY = 0.64, RUN_REACH = 0.4, RUN_DUTY = 0.34
 /** strides per metre, so that planted feet stay planted */
-export const STRIDE = { walk: WALK_DUTY / (2 * WALK_REACH), run: RUN_DUTY / (2 * RUN_REACH) }
+const STRIDE = { walk: WALK_DUTY / (2 * WALK_REACH), run: RUN_DUTY / (2 * RUN_REACH) }
 
 /** fills `p`; t = own clock, phase = strides taken, look = yaw toward whatever has its attention */
-export function deerPose(p: Pose, act: Act, t: number, phase: number, look: number, seed: number) {
+function deerPose(p: Pose, act: string, t: number, phase: number, look: number, seed: number) {
   p.fill(0)
   const flick = Math.max(0, Math.sin(t * 1.7 + seed * 9) - 0.93) * 14, breath = Math.sin(t * 1.9 + seed)
   p[Y] = breath * 0.003
@@ -155,7 +156,7 @@ export function deerPose(p: Pose, act: Act, t: number, phase: number, look: numb
     p[FOOT] = 0.13; p[FOOT + 3] = -0.07; p[FOOT + 6] = -0.05; p[FOOT + 9] = 0.06
   } else if (act === 'alert') {
     turn(look)
-    p[NKP] = -0.2; p[NPP] = -0.06; p[HDP] = 0.16; p[EAR] = -0.25; p[TLP] = -1.1
+    p[NKP] = -0.2; p[NPP] = -0.06; p[HDP] = 0.16; p[EAR] = -0.25; p[TLP] = 1.5
     p[FOOT] = 0.05
   } else if (act === 'rest') {
     const s = Math.sin(t * 0.21 + seed * 7)
@@ -174,6 +175,22 @@ export function deerPose(p: Pose, act: Act, t: number, phase: number, look: numb
     gait(p, phase, [0.46, 0.38, 0, 0.09], RUN_DUTY, RUN_REACH, 0.2, [1.25, 0.8])
     p[Y] += 0.03 + Math.sin(a - 0.6) * 0.07; p[PITCH] = Math.sin(a + 0.9) * 0.13
     p[CHP] = -Math.sin(a + 0.9) * 0.08; p[NKP] = 0.3 - Math.sin(a + 0.9) * 0.14; p[HDP] = -0.16
-    p[TLP] = -1.9; p[EAR] = 0.35; p[Z] = 0
+    p[TLP] = 2.1; p[EAR] = 0.35; p[Z] = 0
+  }
+}
+
+/** weights for: graze, look, stand, walk, rest */
+const DAWN = [6, 2, 1, 5, 0.6], NOON = [3, 1.5, 1.5, 2, 4], NIGHT = [1, 1, 1, 0.8, 8]
+/** shapes and coats shared by every herd: a stag leads, the third is a fawn */
+export function deer(): Species {
+  const two = (stag: boolean): [THREE.BufferGeometry, THREE.BufferGeometry] => [deerGeometry(stag, true), deerGeometry(stag, false)]
+  const stag = two(true), hind = two(false), mats = [deerMaterial('#d8c4b6', 0.7), deerMaterial('#ffffff', 0.9), deerMaterial('#ffe9d6', 1)]
+  return {
+    frame: DEER, reach: 1.25, tall: 0.7, arm: 0.4, sight: 95, near: 11, pose: deerPose, ease: EASE, walk: WALK, run: RUN, turn: 2.4, stride: STRIDE,
+    who: (i, r) => (i === 0 ? { geo: stag, mat: mats[0], size: 1.08 } : i === 2 ? { geo: hind, mat: mats[2], size: 0.62 } : { geo: hind, mat: mats[1], size: 0.9 + r() * 0.1 }),
+    choice: [['graze', 9, 9], ['look', 3, 3], ['stand', 4, 5], ['walk', 0, 0], ['rest', 16, 18]],
+    day: (h) => (h > 20.5 || h < 4.8 ? NIGHT : h > 10.5 && h < 15.5 ? NOON : DAWN),
+    idle: 'graze', low: ['rest'], wary: [9, 3.6, 6.5],
+    dispose: () => [...stag, ...hind, ...mats].forEach((x) => x.dispose()),
   }
 }

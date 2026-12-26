@@ -206,6 +206,14 @@ function Stairs() {
 
 // ---------- rocks ----------
 const ROCKS = [[1, 1, 0.6], [7, 1, 0.75], [13, 2, 0.5]]
+/** where rock i of rockSpots() stands and what shape it has, for whatever climbs on it */
+export const rockAt = (() => {
+  const shapes: THREE.BufferGeometry[] = []
+  return (i: number) => {
+    const s = rockSpots()[i], v = i % 3, [seed, detail, moss] = ROCKS[v]
+    return { g: (shapes[v] ??= rockGeometry(seed, detail, moss)), m: new THREE.Matrix4().makeRotationY(s.ry ?? Math.floor(i / 3) * 1.7).scale(new THREE.Vector3(s.s, s.s * (s.sy ?? 1), s.s)).setPosition(s.x, heightAt(s.L, s.x, s.z) + (s.dy ?? 0.02), s.z) }
+  }
+})()
 function Rocks() {
   const sets = useMemo(() => ROCKS.map(([seed, detail, moss], v) => ({
     g: rockGeometry(seed, detail, moss), far: rockGeometry(seed, detail, moss, 1),
