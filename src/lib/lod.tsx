@@ -117,6 +117,8 @@ function gather(w: Whole) {
   last.elements[0] = NaN
 }
 function coarsen(e: Entry) {
+  // lamps and lit windows are small: simplified they would be gone
+  if ((e.o.material as THREE.MeshLambertMaterial).emissive?.getHex()) return
   const g = e.o.geometry, near = g.index!.array, coarse: ArrayLike<number> = g.userData.far?.near ?? coarseIndex(g, CELL)
   if (coarse.length > near.length * 0.8) return // already plain
   const all = new Uint32Array(near.length + coarse.length)

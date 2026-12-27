@@ -86,7 +86,9 @@ export function quad(p: number[][], uv: number[][]) {
  *  and rafters at 45 m — they are finer than the shadow map can hold, so they never enter it. */
 const TIERS = [{ far: Infinity, cast: true }, { far: 70, cast: true }, { far: 45, cast: false }]
 const size = new THREE.Vector3()
-function tierOf(g: THREE.BufferGeometry, sx: number, sy: number, sz: number) {
+const glows = (m: Mat) => m === mats().flame || !!(m as THREE.MeshLambertMaterial).emissive?.getHex()
+function tierOf(g: THREE.BufferGeometry, sx: number, sy: number, sz: number, mat: Mat) {
+  if (glows(mat)) return 0 // a light is seen from any distance, however small
   if (g.userData.fine) return 2
   if (!g.boundingBox) g.computeBoundingBox()
   g.boundingBox!.getSize(size)
@@ -147,7 +149,7 @@ export class Kit {
     const geo = norm(g)
     this.m.compose(this.v.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz, 'YXZ')), this.sc.set(sx, sy, sz))
     geo.applyMatrix4(this.m.premultiply(this.F))
-    this.put(mat, geo, tierOf(g, sx, sy, sz))
+    this.put(mat, geo, tierOf(g, sx, sy, sz, mat))
   }
   /** a world-space piece as it is; tier: see TIERS */
   put(mat: Mat, geo: THREE.BufferGeometry, tier = 0) {

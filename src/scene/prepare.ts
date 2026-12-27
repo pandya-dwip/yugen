@@ -8,12 +8,13 @@ import { dragonBuilds } from './dragonHail'
 import { expansionBuilds } from './expansion'
 import { frontierBuilds } from './frontier'
 import { jobsDone } from '../jobs'
+import { lampsBuild } from './lamps'
 import { villageBuild } from './village'
 
 const breathe = () => new Promise<void>((r) => setTimeout(r))
 let started: Promise<void> | undefined
 export const prepareWorld = () => (started ??= (async () => {
-  for (const step of [villageBuild, districtsBuild, frontierBuilds, arenaBuilds, dragonBuilds, expansionBuilds, homesBuild, world]) {
+  for (const step of [villageBuild, districtsBuild, frontierBuilds, arenaBuilds, dragonBuilds, expansionBuilds, homesBuild, world, lampsBuild]) {
     await breathe()
     step()
   }

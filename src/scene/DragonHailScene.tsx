@@ -14,6 +14,7 @@ import { DH, dragonHail } from './world'
 import { mats } from './materials'
 import { bakeFireLight, fireLit, fireU } from './fireLight'
 import { DECK, dragonBuilds, FIRES, LINK, links, YARD } from './dragonHail'
+import { lampsBuild } from './lamps'
 import { dragonBody, dragonHead, du, EYE, HEAD, skin, skinDepth } from './dragon'
 
 const TAU = Math.PI * 2
@@ -96,7 +97,7 @@ function buildDragon() {
   const root = new THREE.Group()
   root.position.copy(CENTRE)
   root.rotation.y = DH.yaw
-  const hide = fireLit(skin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 }))), depth = skinDepth()
+  const hide = fireLit(skin(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0 }))), depth = skinDepth()
   const mesh = (g: THREE.BufferGeometry, to: THREE.Object3D) => {
     const m = new THREE.Mesh(share(g), hide)
     m.customDepthMaterial = depth
@@ -128,12 +129,12 @@ function buildDragon() {
       }`,
   })
   const globe = new THREE.SphereGeometry(1, 18, 12), lidGeo = new THREE.SphereGeometry(1.1, 16, 7, 0, TAU, 0, Math.PI / 2)
-  const lidMat = new THREE.MeshStandardMaterial({ color: '#1b1c20', roughness: 0.5, side: THREE.DoubleSide }), lids: THREE.Object3D[] = []
+  const lidMat = new THREE.MeshStandardMaterial({ color: '#141415', roughness: 0.6, side: THREE.DoubleSide }), lids: THREE.Object3D[] = []
   for (const s of [-1, 1]) {
     const eye = new THREE.Group()
     eye.position.set(s * EYE.x, EYE.y, EYE.z)
     eye.rotation.set(0.05, s * 0.86, -s * 0.38, 'YXZ') // slanted under the brow
-    eye.scale.setScalar(0.37)
+    eye.scale.setScalar(0.29)
     eye.add(new THREE.Mesh(globe, iris))
     for (const u of [1, -1]) {
       const lid = new THREE.Mesh(lidGeo, lidMat)
@@ -220,7 +221,7 @@ function Fires() {
     return { geo, mat }
   }, [])
   const ref = useRef<THREE.Points>(null!)
-  useMemo(() => bakeFireLight(dragonBuilds()[0].glows), [])
+  useMemo(() => bakeFireLight(lampsBuild().dragon), [])
   useFrame(({ camera, size, gl }) => {
     const t = windTime.value
     fireU.uFireOn.value = Math.max(0.28, env.u.uLamps.value) * (0.92 + 0.05 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 11.9 + 1))

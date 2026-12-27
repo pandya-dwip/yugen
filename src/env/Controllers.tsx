@@ -99,7 +99,7 @@ export function LightingController() {
   )
 }
 
-const ALL = new THREE.Box3(new THREE.Vector3(...WORLD_BOUNDS.min), new THREE.Vector3(...WORLD_BOUNDS.max))
+const ALL = new THREE.Box3(new THREE.Vector3(...WORLD_BOUNDS.min), new THREE.Vector3(...WORLD_BOUNDS.max)), BALL = new THREE.Sphere()
 
 /** Distance + height fog, exposure and image-based lighting captured from the live sky. */
 export function AtmosphereController() {
@@ -127,14 +127,18 @@ export function AtmosphereController() {
     const w = weather.cur, thick = Math.min(1, w.fog * 0.85 + w.rain * 0.3 + w.snow * 0.3)
     fog.near *= 1 - 0.85 * thick
     fog.far = Math.max(90, fog.far * (1 - 0.62 * thick))
-    // seen from outside the archipelago, the haze begins further off, so that zooming out never loses the islands
-    const out = ALL.distanceToPoint(camera.position)
-    fog.near += out
-    fog.far += out * (2 - thick)
+    // Fog is weather here, not distance: under a clear sky it begins behind the last island, wherever the camera is. Only
+    // fog, rain and snow bring it closer, and seen from outside the archipelago even that starts further off.
+    const out = ALL.distanceToPoint(camera.position), last = ALL.getBoundingSphere(BALL).center.distanceTo(camera.position) + BALL.radius
+    const clear = 1 - THREE.MathUtils.smoothstep(thick, 0.1, 0.5)
+    fog.near = THREE.MathUtils.lerp(fog.near + out, last, clear)
+    fog.far = THREE.MathUtils.lerp(fog.far + out * (2 - thick), last + 500, clear)
     const hf = fogUniforms.uHeightFog.value
     // Dragon Hail lies wholly in that layer: looking its way, the air is kept thinner so that it stays readable
     const low = Math.hypot(camera.position.x - dragonHail.cx, camera.position.y - dragonHail.topY, camera.position.z - dragonHail.cz)
-    hf.set(n.hfog * (1 - 0.8 * THREE.MathUtils.smoothstep(out, 60, 300)) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(low, 120, 200)), -26, -3 + n.hfog * 6, 0.03)
+    // the mist low between the islands likewise: a trace close by, none from afar, unless the weather brings it
+    const mist = Math.min(n.hfog, w.fog * 0.6 + w.rain * 0.08), trace = (n.hfog - mist) * 0.4 * (1 - THREE.MathUtils.smoothstep(low, 60, 160))
+    hf.set((mist * (1 - 0.8 * THREE.MathUtils.smoothstep(out, 60, 300)) + trace) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(low, 120, 200)), -26, -3 + n.hfog * 6, 0.03)
     fogUniforms.uHeightFogColor.value.copy(env.c.fog).lerp(env.c.cloudLit, 0.3)
     gl.toneMappingExposure = n.exposure
     scene.environmentIntensity = n.envI
