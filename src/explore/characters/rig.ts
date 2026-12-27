@@ -6,7 +6,7 @@ import { detail, J, mix, Model, smoothstep, type Baked, type V3 } from './kit'
 import { getMaterials } from './materials'
 import { lunge } from '../samurai'
 
-export interface NpcMotion { speed: number; grounded: boolean; vy: number; yawRate: number; t: number }
+export interface NpcMotion { speed: number; grounded: boolean; vy: number; yawRate: number; t: number; /** 0–1: how much of the air-dash pose shows */ dash?: number }
 export interface NpcRig {
   id: string
   root: THREE.Group
@@ -99,6 +99,11 @@ function farFigure(def: CharacterDef) {
 export function bakeFigure(def: CharacterDef): Figure {
   const m = new Model(), lift = def.build(m)
   return { baked: m.bake(), lift, far: farFigure(def) }
+}
+
+/** a character's one-mesh stand-in, hung on the same joints as the full figure */
+export function figureOf(r: NpcRig) {
+  return (bakes.get(r.def.id)!.far ??= farFigure(r.def))
 }
 
 export function makeRig(def: CharacterDef, islander = false): NpcRig {
@@ -326,7 +331,7 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
 
   // ---- legs
   const thigh = mix(0.4, 0.74, run) * w * (def.legSwing ?? 1), knee = mix(0.85, 1.5, run) * w
-  const fall = smoothstep(-1, 5, -s.vy), a = r.air
+  const fall = smoothstep(-1, 5, -s.vy), a = r.air, d = s.dash ?? 0, reachy = 0.55 + 0.45 * (def.legSwing ?? 1)
   let low = Infinity
   for (const [K, q] of [['L', 0], ['R', Math.PI]] as const) {
     const sp = Math.sin(ph + q), cp = Math.cos(ph + q), left = K === 'L'
@@ -338,6 +343,10 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
     hip = mix(hip, left ? mix(-0.75, -0.35, fall) : mix(-0.12, 0.08, fall), a)
     kn = mix(kn, left ? mix(1.15, 0.5, fall) : mix(0.6, 0.35, fall), a)
     foot = mix(foot, mix(0.55, 0.25, fall), a)
+    // air dash: one knee drawn up, the other leg streaming behind
+    hip = mix(hip, (left ? -0.95 : 0.5) * reachy, d)
+    kn = mix(kn, left ? 1.5 * reachy : 0.4, d)
+    foot = mix(foot, 0.8, d)
     hip -= r.land * 0.62
     kn += r.land * 1.2
     const stance = 0.035 * idle * (left ? 1 : -1)
@@ -359,6 +368,20 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
   if (a > 0.01) {
     b.shL.rotation.z += a * mix(0.22, 0.5, fall) * (def.move ? 0.35 : 1)
     b.shR.rotation.z -= a * mix(0.22, 0.5, fall) * (def.move ? 0.35 : 1)
+  }
+
+  if (d > 0.01) {
+    // thrown forward from the ankles, eyes ahead, free arms swept back; hands that carry something keep it
+    b.body.rotation.x = 0.34 * d
+    b.body.position.z = -0.24 * d
+    b.spine.rotation.x += 0.2 * d
+    b.chest.rotation.x += 0.12 * d
+    b.neck.rotation.x -= 0.2 * d
+    b.head.rotation.x -= 0.26 * d
+    if (!def.move) for (const [K, q] of [['L', 1], ['R', -1]] as const) {
+      b['sh' + K].rotation.set(mix(b['sh' + K].rotation.x, 1.0, d), 0, mix(b['sh' + K].rotation.z, q * 0.3, d))
+      b['el' + K].rotation.set(mix(b['el' + K].rotation.x, -0.22, d), 0, 0)
+    }
   }
 
   if (w < 0.5) (r.act ? r.act.legs : def.legs)?.(p)

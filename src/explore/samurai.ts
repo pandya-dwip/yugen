@@ -1339,6 +1339,8 @@ export interface MotionState {
   /** yaw change rate (rad/s) — the body banks into turns */
   yawRate: number
   t: number
+  /** 0–1: how much of the air-dash pose shows */
+  dash?: number
 }
 
 export const WALK = 2.4
@@ -1431,6 +1433,25 @@ export function animateSamurai(r: SamuraiRig, s: MotionState, dt: number) {
       l.knee.rotation.x += r.land * 1.38
     }
     r.armR.sh.rotation.z -= r.land * 0.25
+  }
+
+  // air dash: thrown forward, one knee drawn up, the other leg and the blade streaming behind
+  const d = s.dash ?? 0
+  r.body.rotation.x = 0.36 * d
+  r.body.position.z = -0.26 * d
+  if (d > 0.01) {
+    r.legL.hip.rotation.x = ease(r.legL.hip.rotation.x, -0.95, d)
+    r.legL.knee.rotation.x = ease(r.legL.knee.rotation.x, 1.5, d)
+    r.legR.hip.rotation.x = ease(r.legR.hip.rotation.x, 0.5, d)
+    r.legR.knee.rotation.x = ease(r.legR.knee.rotation.x, 0.4, d)
+    r.torso.rotation.x = ease(r.torso.rotation.x, 0.32, d)
+    r.torso.rotation.y = ease(r.torso.rotation.y, 0.16, d)
+    r.head.rotation.x = ease(r.head.rotation.x, -0.5, d)
+    r.head.rotation.y = ease(r.head.rotation.y, -0.14, d)
+    r.armR.sh.rotation.x = ease(r.armR.sh.rotation.x, 0.75, d)
+    r.armR.sh.rotation.z = ease(r.armR.sh.rotation.z, -0.34, d)
+    r.armR.el.rotation.x = ease(r.armR.el.rotation.x, -0.2, d)
+    r.sodeR.rotation.x = r.armR.sh.rotation.x * 0.35
   }
 
   // dynamic kusazuri tasset flare — responds directly to hip swing so thighs never clip plates!

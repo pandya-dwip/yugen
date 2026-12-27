@@ -21,7 +21,8 @@ import {
   type NpcRig,
 } from './npcs'
 import { LEVELS, TRAVEL, WORLD_BOUNDS } from '../scene/world'
-import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, type Ground } from './collision'
+import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, world, type Ground, type Solid } from './collision'
+import { DashFx } from './dash'
 import { cycleCharacter, cycleMode, explore, player, setLocked, type CamMode, type CharacterId } from './store'
 
 const NPC_BUILDERS: Record<Exclude<CharacterId, 'samurai'>, () => NpcRig> = {
@@ -36,10 +37,13 @@ const NPC_BUILDERS: Record<Exclude<CharacterId, 'samurai'>, () => NpcRig> = {
 
 const GRAVITY = 19
 const JUMP_V = 6.4
-// Z: a short burst (m/s, s), then a breath before the next one
-const SPRINT = 10.8
-const SPRINT_TIME = 1.5
-const BREATH = 1
+// Z: the air dash — metres, seconds, how far the feet leave the ground, and the wait before the next one
+const DASH = 6
+const DASH_TIME = 0.22
+const DASH_LIFT = 0.42
+const DASH_REST = 0.7
+/** share of the way covered after a share u of the time: there almost at once, then easing out */
+const dashWay = (u: number) => 1 - (1 - u) ** 2.4
 const STEP_UP = 0.5
 const STEP_DOWN = 0.62
 const SENS = 0.001
@@ -51,6 +55,8 @@ const FREE_SPEED = 14
 const FREE_BOOST = 32
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE'])
 
+/** ways round something that refuses a step; a dash bends less */
+const SLIDE = [0.6, -0.6, 1.2, -1.2], DASH_SLIDE = [0.4, -0.4]
 const euler = new THREE.Euler(0, 0, 0, 'YXZ')
 const lookQuat = (yaw: number, pitch: number, out: THREE.Quaternion) => out.setFromEuler(euler.set(-pitch, yaw + Math.PI, 0))
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
@@ -83,8 +89,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       yaw: SPAWN.yaw, camYaw: SPAWN.yaw, pitch: 0.3, zoom: 4.6, zoomS: 4.6, camDist: 4.6, pivot: new THREE.Vector3(SPAWN.x, g.h + 1.5, SPAWN.z),
       mode: 'free' as CamMode, trans: 1, transDur: 0.9, from: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 42 },
       keys: new Set<string>(), lookX: 0, lookY: 0, dragging: false, jumpAt: -9, airT: 0, airJump: false,
-      /** seconds left of the sprint, then of the breath after it */
-      sprint: 0, breath: 0,
+      /** the air dash: when Z was pressed, share of its time gone (-1 = none), its heading, the wait left, one per jump, the solids along its way */
+      dashAt: -9, dash: -1, dashX: 0, dashZ: 1, dashRest: 0, dashAir: true, dashNear: [] as Solid[], dashHalf: false, dashFrom: { x: 0, z: 0 },
+      /** how much of its pose, its lift off the ground and its widened view show */
+      dashPose: 0, hover: 0, kick: 0, up: new THREE.Vector3(),
       safe: { x: SPAWN.x, z: SPAWN.z, y: g.h }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number; y: number },
       prevYaw: SPAWN.yaw, speed: 0,
       // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
@@ -105,7 +113,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       if (GAME_KEYS.has(e.code)) e.preventDefault()
       if (explore.mode !== 'free') {
         if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
-        if (e.code === 'KeyZ' && !e.repeat && st.breath <= 0 && st.sprint <= 0 && st.speed > 0.25) st.sprint = SPRINT_TIME
+        if (e.code === 'KeyZ' && !e.repeat && !e.ctrlKey && !e.metaKey) st.dashAt = performance.now() / 1000
         if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
       }
       st.keys.add(e.code)
@@ -201,6 +209,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       st.camDist = st.zoomS = st.zoom
     }
     if (to === 'first') st.pitch = THREE.MathUtils.clamp(st.pitch, 0, 0.35)
+    st.kick = 0
     st.trans = 0
     // long glides (from the far orbit view) get a little more time
     st.transDur = THREE.MathUtils.clamp(0.7 + curPos.distanceTo(st.pivot) / 35, 0.9, 1.8)
@@ -209,6 +218,44 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     st.from.fov = cam.fov
     cam.near = 0.1
     cam.updateProjectionMatrix()
+  }
+
+  // ---------- air dash ----------
+  const fx = useMemo(() => new DashFx(), [])
+  /** which way the ground faces, for the marks left on it */
+  const groundUp = (x: number, z: number, y: number) => {
+    const at = (dx: number, dz: number) => { const h = surfaceAt(x + dx, z + dz, y + 0.5).h; return Math.abs(h - y) < 0.5 ? h : y }
+    return st.up.set(at(-0.4, 0) - at(0.4, 0), 0.8, at(0, -0.4) - at(0, 0.4)).normalize()
+  }
+  const startDash = (wx: number, wz: number, wl: number) => {
+    // the way the keys point, or straight ahead when standing
+    st.dashX = wl > 0 ? wx / wl : Math.sin(st.yaw)
+    st.dashZ = wl > 0 ? wz / wl : Math.cos(st.yaw)
+    st.dash = 0
+    st.dashAt = -9
+    st.dashHalf = false
+    st.dashAir = st.grounded
+    st.dashFrom.x = st.x
+    st.dashFrom.z = st.z
+    const reach = DASH + 1.5
+    st.dashNear = world().solids.filter((o) => (o.k === 's' ? Math.min(o.ax, o.bx) - st.x < reach && st.x - Math.max(o.ax, o.bx) < reach && Math.min(o.az, o.bz) - st.z < reach && st.z - Math.max(o.az, o.bz) < reach
+      : Math.hypot(o.x - st.x, o.z - st.z) < reach + (o.k === 'b' ? Math.hypot(o.hw, o.hd) : o.r)))
+    if (st.mode === 'third') {
+      if (st.camDist > 1.8) fx.ghost(rigs.active, 0) // left standing as it was
+      st.yaw = st.prevYaw = Math.atan2(st.dashX, st.dashZ)
+    }
+    fx.start(st.x, st.renderY, st.z)
+    if (st.grounded) fx.ring(0, st.x, st.y, st.z, groundUp(st.x, st.z, st.y))
+  }
+  const endDash = (vx: number, vz: number) => {
+    st.dash = -1
+    st.dashRest = DASH_REST
+    st.vx = vx
+    st.vz = vz
+    fx.stop(Math.hypot(st.x - st.dashFrom.x, st.z - st.dashFrom.z) < 0.9)
+    if (!st.grounded) return
+    rigs.active.land = Math.max(rigs.active.land, 0.3)
+    fx.ring(1, st.x, st.y, st.z, groundUp(st.x, st.z, st.y))
   }
 
   const respawnTo = (x: number, z: number, y: number, now: number) => {
@@ -242,6 +289,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       const y = p.y !== undefined ? p.y : surfaceAt(p.x, p.z, p.yMax ?? 10).h
       return { x: p.x, z: p.z, yaw: p.yaw, y: Number.isFinite(y) ? y : 0 }
     }
+    if (st.dash >= 0 && (explore.req.goHome || explore.req.travel >= 0 || explore.req.respawn)) endDash(0, 0)
     if (explore.req.goHome) {
       explore.req.goHome = false
       const h = homeOf(explore.character)
@@ -305,11 +353,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const sy = Math.sin(st.camYaw), cy = Math.cos(st.camYaw)
     let wx = sy * fwd - cy * side, wz = cy * fwd + sy * side
     const wl = Math.hypot(wx, wz)
-    if (st.sprint > 0) {
-      st.sprint = wl > 0 ? st.sprint - dt : 0 // stopping ends it early
-      if (st.sprint <= 0) st.breath = BREATH
-    } else st.breath -= dt
-    const target = wl > 0 ? (st.sprint > 0 ? SPRINT : running ? RUN : WALK) / wl : 0
+    st.dashRest -= dt
+    if (st.dash >= 0 && !input) endDash(0, 0) // carried off to somewhere else, or into the free camera
+    if (st.dash < 0 && input && st.dashRest <= 0 && (st.grounded || st.dashAir) && performance.now() / 1000 - st.dashAt < 0.12) startDash(wx, wz, wl)
+    const dashing = st.dash >= 0, target = wl > 0 ? (running ? RUN : WALK) / wl : 0
     wx *= target
     wz *= target
     const acc = st.grounded ? (wl > 0 ? 9 : 11) : 1.6
@@ -318,15 +365,26 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
 
     // ---- horizontal move in small sub-steps: solids push, ledges and deep water refuse (when grounded)
     const ox = st.x, oz = st.z
-    const dist = Math.hypot(st.vx, st.vz) * dt
+    let goX = st.vx * dt, goZ = st.vz * dt, dashEnd = false
+    if (dashing) {
+      // the dash covers its share of the way whatever the frame rate, in the same small steps
+      const u = Math.min(1, st.dash + dt / DASH_TIME), way = DASH * (dashWay(u) - dashWay(st.dash))
+      goX = st.dashX * way
+      goZ = st.dashZ * way
+      st.vx = goX / dt
+      st.vz = goZ / dt
+      st.dash = u
+      dashEnd = u >= 1
+    }
+    const dist = Math.hypot(goX, goZ)
     const steps = Math.max(1, Math.ceil(dist / 0.1))
     for (let i = 0; i < steps; i++) {
-      const mx = (st.vx * dt) / steps, mz = (st.vz * dt) / steps
+      const mx = goX / steps, mz = goZ / steps
       if (Math.abs(mx) + Math.abs(mz) < 1e-7) break
       if (!tryMove(mx, mz)) {
         // slide: try deflected directions, shortened by the cosine of the deflection
         let ok = false
-        for (const a of [0.6, -0.6, 1.2, -1.2]) {
+        for (const a of dashing ? DASH_SLIDE : SLIDE) {
           const c = Math.cos(a), s = Math.sin(a)
           if (tryMove((mx * c - mz * s) * c, (mx * s + mz * c) * c)) {
             ok = true
@@ -336,15 +394,28 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         if (!ok) {
           st.vx *= 0.5
           st.vz *= 0.5
+          dashEnd = true // an edge or deep water: it stops there
           break
         }
       }
     }
-    st.speed = Math.hypot(st.x - ox, st.z - oz) / Math.max(dt, 1e-4)
+    if (!st.grounded && dist < 1e-6) tryMove(0, 0) // coming straight down on a rail or a post: off to its side
+    const gone = Math.hypot(st.x - ox, st.z - oz)
+    st.speed = gone / Math.max(dt, 1e-4)
+    if (dashing) {
+      if (gone < dist * 0.25) dashEnd = true // against a wall
+      // it flows on into the walk or run, or settles
+      // (in mid-air or stopped short it keeps no drift that could carry it over an edge)
+      if (dashEnd) {
+        const glide = st.grounded && st.dash >= 1 ? 1.6 : 0
+        wl > 0 ? endDash(wx, wz) : endDash(st.dashX * glide, st.dashZ * glide)
+      }
+    }
+    const aloft = st.dash >= 0
 
     // ---- vertical: jump (buffered), gravity, landing
     const nowS = performance.now() / 1000
-    if ((st.grounded || st.airJump) && input && nowS - st.jumpAt < 0.15) {
+    if (!aloft && (st.grounded || st.airJump) && input && nowS - st.jumpAt < 0.15) {
       st.jumpAt = -9
       st.airJump = st.grounded // one more is allowed before landing
       st.grounded = false
@@ -355,11 +426,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       if (g.h < st.y - STEP_DOWN) st.grounded = false
       else (st.y = g.h), (st.ground = g)
       st.airT = 0
-      if (st.grounded) st.airJump = true
+      if (st.grounded) st.airJump = st.dashAir = true
     }
     if (!st.grounded) {
       const prevY = st.y
-      st.vy -= GRAVITY * dt
+      st.vy = aloft ? 0 : st.vy - GRAVITY * dt // a dash in mid-air flies level
       st.y += st.vy * dt
       st.airT += dt
       const g = surfaceAt(st.x, st.z, prevY + 0.05)
@@ -374,8 +445,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       if ((st.y < Math.min(-26, st.safe.y - 22) && g.h === -Infinity) || st.airT > 3.2) respawnTo(st.safe.x, st.safe.z, st.safe.y, t)
     }
     st.renderY = st.grounded ? st.renderY + (st.y - st.renderY) * k(22) : st.y
+    st.hover = aloft && st.grounded ? DASH_LIFT * Math.sin(Math.PI * st.dash ** 0.7) : st.hover * Math.exp(-dt * 26)
+    st.dashPose += ((aloft ? 1 : 0) - st.dashPose) * k(aloft ? 55 : 13)
+    st.kick += ((aloft ? 1 : 0) - st.kick) * k(aloft ? 22 : 7)
     // remember a safe spot to return to
-    if (st.grounded && !st.ground.deep && t - st.safeAt > 0.3 && !(LEVELS.some((l) => l.name === st.ground.kind) && nearEdge(st.x, st.z, 0.9))) {
+    if (st.grounded && !aloft && !st.ground.deep && t - st.safeAt > 0.3 && !(LEVELS.some((l) => l.name === st.ground.kind) && nearEdge(st.x, st.z, 0.9))) {
       st.safe.x = st.x
       st.safe.y = st.y
       st.safe.z = st.z
@@ -385,7 +459,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     // ---- facing: movement direction in third person, view direction in first
     const want = st.mode === 'first' ? st.camYaw : st.speed > 0.25 ? Math.atan2(st.vx, st.vz) : st.yaw
     st.yaw += angDiff(st.yaw, want) * k(st.mode === 'first' ? 16 : 10)
-    const yawRate = angDiff(st.prevYaw, st.yaw) / Math.max(dt, 1e-4)
+    const yawRate = aloft ? 0 : angDiff(st.prevYaw, st.yaw) / Math.max(dt, 1e-4)
     st.prevYaw = st.yaw
 
     // ---- sync active playable character rig seamlessly (preserves position, facing & gait phase)
@@ -402,15 +476,22 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       rigs.active = next
     }
     const activeRig = rigs.active
+    fx.ready(activeRig)
     const isSamurai = rigs.activeId === 'samurai'
 
     // ---- character
-    activeRig.root.position.set(st.x, st.renderY, st.z)
+    activeRig.root.position.set(st.x, st.renderY + st.hover, st.z)
     activeRig.root.rotation.y = st.yaw
-    const motion = { speed: st.speed, grounded: st.grounded, vy: st.vy, yawRate, t }
+    // no gait during a dash: the stride waits where it was
+    const motion = { speed: aloft ? RUN * st.dashPose : Math.min(st.speed, RUN), grounded: st.grounded && !aloft, vy: aloft ? 0 : st.vy, yawRate, t, dash: st.dashPose }
     if (isSamurai) animateSamurai(activeRig as SamuraiRig, motion, dt)
     else animateNpcMotion(activeRig as NpcRig, motion, dt)
-    Object.assign(player, { yaw: st.yaw, grounded: st.grounded, speed: st.speed, surface: st.ground.kind })
+    if (aloft && !st.dashHalf && dashWay(st.dash) > 0.45) {
+      st.dashHalf = true
+      if (st.mode === 'third' && st.camDist > 1.8) fx.ghost(activeRig, 1)
+    }
+    fx.update(dt, st.x, st.renderY + st.hover, st.z, st.dashX, st.dashZ, aloft, st.mode === 'first')
+    Object.assign(player, { yaw: st.yaw, grounded: st.grounded, speed: Math.min(st.speed, RUN * 1.5), surface: st.ground.kind })
     player.pos.set(st.x, st.y, st.z)
 
     // ---- camera
@@ -423,6 +504,9 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
         st.pivot.z += (st.z - st.pivot.z) * k(14)
         st.pivot.y += (st.renderY + 1.5 - st.pivot.y) * k(st.grounded ? 10 : 6)
         st.zoomS += (st.zoom - st.zoomS) * k(8)
+        // a dash leaves the camera behind for a moment, but never past it or out of the picture
+        const lx = st.pivot.x - st.x, lz = st.pivot.z - st.z, lag = Math.hypot(lx, lz), most = Math.max(0.5, st.zoomS * 0.5)
+        if (lag > most) (st.pivot.x = st.x + (lx / lag) * most), (st.pivot.z = st.z + (lz / lag) * most)
         // pull in when something blocks the view, ease back out when it clears
         const op = Math.max(st.pitch, ORBIT_LOW), ox = Math.sin(st.camYaw) * Math.cos(op), oy = -Math.sin(op), oz = Math.cos(st.camYaw) * Math.cos(op)
         const free = cameraRay(st.pivot.x, st.pivot.y, st.pivot.z, -ox, -oy, -oz, st.zoomS)
@@ -432,7 +516,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       } else {
         // eye height with a light step bob and the landing dip
         const bob = Math.sin(rigs.active.phase * 2) * 0.022 * THREE.MathUtils.smoothstep(st.speed, 0.2, 2)
-        desired.set(st.x + Math.sin(st.yaw) * 0.1, st.renderY + 1.6 + bob - rigs.active.land * 0.2, st.z + Math.cos(st.yaw) * 0.1)
+        desired.set(st.x + Math.sin(st.yaw) * 0.1, st.renderY + st.hover * 0.5 + 1.6 + bob - rigs.active.land * 0.2, st.z + Math.cos(st.yaw) * 0.1)
         hidden = true
       }
       if (st.trans < 1) {
@@ -445,6 +529,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       } else {
         cam.position.copy(desired)
         cam.quaternion.copy(q)
+        const fov = FOV[st.mode] + st.kick * (st.mode === 'first' ? 9 : 6)
+        if (Math.abs(cam.fov - fov) > 0.01) {
+          cam.fov = fov
+          cam.updateProjectionMatrix()
+        }
       }
       st.camPos.copy(cam.position)
       st.camQuat.copy(cam.quaternion)
@@ -497,12 +586,21 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const p = st.p
     p.x = st.x + mx
     p.z = st.z + mz
-    pushOut(p, st.y + 0.05, CHAR_H - 0.05)
+    pushOut(p, st.y + 0.05, CHAR_H - 0.05, undefined, st.dash >= 0 ? st.dashNear : undefined)
     if (st.grounded) {
       const g = surfaceAt(p.x, p.z, st.y + STEP_UP)
       if (g.h === -Infinity || g.h < st.y - STEP_DOWN || (g.deep && !st.ground.deep)) return false
       st.y = g.h
       st.ground = g
+    } else if (st.dash >= 0) {
+      // in mid-air: not into rising ground, nor out over the clouds, a cliff or deep water; touching down is fine
+      const g = surfaceAt(p.x, p.z, st.y + CHAR_H)
+      if (g.h > st.y + STEP_UP || ((g.h < st.y - 4 || g.deep) && surfaceAt(st.x, st.z, st.y + STEP_UP).h >= st.y - 4)) return false
+      if (g.h >= st.y) {
+        st.y = g.h
+        st.ground = g
+        st.grounded = true
+      }
     }
     st.x = p.x
     st.z = p.z
@@ -512,11 +610,11 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    host.add(rigs.active.root)
+    host.add(rigs.active.root, fx.group)
     return () => {
-      host.remove(rigs.active.root)
+      host.remove(rigs.active.root, fx.group)
     }
-  }, [rigs])
+  }, [rigs, fx])
 
   return <group ref={hostRef} />
 }

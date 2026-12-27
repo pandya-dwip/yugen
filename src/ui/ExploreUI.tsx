@@ -10,7 +10,7 @@ const ICON: Record<CamMode, string> = {
 const KEYS: [string, string[]][] = [
   ['Move', ['W', 'A', 'S', 'D']],
   ['Run', ['Shift']],
-  ['Sprint', ['Z']],
+  ['Air dash', ['Z']],
   ['Jump', ['Space']],
   ['Double jump', ['Space ×2']],
   ['Look', ['Mouse']],
