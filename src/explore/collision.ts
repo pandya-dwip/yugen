@@ -361,6 +361,17 @@ export function cameraRay(fx: number, fy: number, fz: number, dx: number, dy: nu
   return maxDist
 }
 
+/** Is anything solid between two points a few steps apart? (blows do not pass through walls, posts or ground) */
+export function between(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz), n = Math.ceil(len / 0.08)
+  const list = world().solids.filter((o) => o.walk !== false && !o.npcId && nearRay(o, ax, az, dx / len, dz / len, len))
+  for (let i = 1; i < n; i++) {
+    const x = ax + (dx * i) / n, y = ay + (dy * i) / n, z = az + (dz * i) / n
+    if (list.some((o) => inSolid(o, x, y, z, 0)) || inIsland(x, y, z, 0) || camBlocks.some((f) => f(x, y, z))) return true
+  }
+  return false
+}
+
 function nearRay(o: Solid, fx: number, fz: number, dx: number, dz: number, len: number) {
   const ox = o.k === 's' ? (o.ax + o.bx) / 2 : o.x, oz = o.k === 's' ? (o.az + o.bz) / 2 : o.z
   const ext = o.k === 'c' || o.k === 'o' ? o.r : o.k === 'b' ? Math.hypot(o.hw, o.hd) : Math.hypot(o.bx - o.ax, o.bz - o.az) / 2 + o.r

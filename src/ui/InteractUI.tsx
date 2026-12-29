@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { islanders } from '../explore/Inhabitants'
 import { PEOPLE, talk, type Person } from '../explore/people'
+import { fight } from '../combat/store'
 import { explore, player } from '../explore/store'
 import { SHOPS, type Shop } from '../scene/features'
 
@@ -15,7 +16,7 @@ const target = (key: string, shop?: Shop) => {
 
 /** The nearest stall or person in reach; whoever is already open keeps the floor a little longer. */
 function nearest(open: string | null): Target | null {
-  if (explore.mode === 'free') return null
+  if (explore.mode === 'free' || fight.phase !== 'none') return null
   let best: Target | null = null, bd = Infinity
   const offer = (t: Target, x: number, y: number, z: number, reach: number) => {
     const d = Math.hypot(x - player.pos.x, z - player.pos.z), held = t.key === open

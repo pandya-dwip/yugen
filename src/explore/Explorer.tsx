@@ -23,6 +23,9 @@ import {
 import { LEVELS, TRAVEL, WORLD_BOUNDS } from '../scene/world'
 import { CHAR_H, cameraRay, nearEdge, pushOut, SPAWN, surfaceAt, world, type Ground, type Solid } from './collision'
 import { DashFx } from './dash'
+import { open, pace, release } from '../combat/fighter'
+import { Stage } from '../combat/pose'
+import { fight } from '../combat/store'
 import { cycleCharacter, cycleMode, explore, player, setLocked, type CamMode, type CharacterId } from './store'
 
 const NPC_BUILDERS: Record<Exclude<CharacterId, 'samurai'>, () => NpcRig> = {
@@ -95,6 +98,8 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
       dashPose: 0, hover: 0, kick: 0, up: new THREE.Vector3(),
       safe: { x: SPAWN.x, z: SPAWN.z, y: g.h }, safeAt: 0, veilAt: -1, veilTo: null as null | { x: number; z: number; y: number },
       prevYaw: SPAWN.yaw, speed: 0,
+      /** in a fight: how the character is shown fighting, and when the player last looked round by hand */
+      stage: null as Stage | null, lookAt: -9,
       // last pose the explore rig rendered — CameraControls rewrites the camera every frame even when disabled
       camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(),
       freeVel: new THREE.Vector3(), freePos: new THREE.Vector3(), freeTgt: new THREE.Vector3(), freeFwd: new THREE.Vector3(), freeRight: new THREE.Vector3(), freeWant: new THREE.Vector3(),
@@ -109,12 +114,13 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return
       if (e.code === 'KeyV' && !e.repeat) return cycleMode()
-      if (e.code === 'KeyC' && !e.repeat) return cycleCharacter()
+      if (e.code === 'KeyC' && !e.repeat) return fight.me ? undefined : cycleCharacter()
       if (GAME_KEYS.has(e.code)) e.preventDefault()
       if (explore.mode !== 'free') {
         if (e.code === 'Space' && !e.repeat) st.jumpAt = performance.now() / 1000
         if (e.code === 'KeyZ' && !e.repeat && !e.ctrlKey && !e.metaKey) st.dashAt = performance.now() / 1000
-        if (e.code === 'KeyR' && !e.repeat) explore.req.respawn = true
+        // ponytail: R does nothing during a fight; the special abilities to come will have it there
+        if (e.code === 'KeyR' && !e.repeat && !fight.me) explore.req.respawn = true
       }
       st.keys.add(e.code)
     }
@@ -330,8 +336,15 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     }
 
     // ---- look & zoom
+    const me = fight.me, foe = fight.foe
     if (exploring) {
       st.camYaw -= st.lookX * SENS
+      if (st.lookX || st.lookY) st.lookAt = t
+      // while the mouse rests, the third-person camera keeps the opponent in the picture, a little to one side
+      if (me && foe && st.mode === 'third' && t - st.lookAt > 0.6 && Math.hypot(foe.x - st.x, foe.z - st.z) > 0.9) {
+        const off = angDiff(st.camYaw, Math.atan2(foe.x - st.x, foe.z - st.z))
+        st.camYaw += (off - (off < 0 ? -0.3 : 0.3)) * k(2.6)
+      }
       const [p0, p1] = PITCH[st.mode as 'third' | 'first']
       st.pitch = THREE.MathUtils.clamp(st.pitch + st.lookY * SENS, p0, p1)
       if (explore.req.zoom) st.zoom = THREE.MathUtils.clamp(st.zoom + explore.req.zoom, 1.6, 9)
@@ -354,9 +367,15 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     let wx = sy * fwd - cy * side, wz = cy * fwd + sy * side
     const wl = Math.hypot(wx, wz)
     st.dashRest -= dt
+    const able = !me || me.state === 'ready' || me.state === 'guard'
+    fight.wx = wx
+    fight.wz = wz
     if (st.dash >= 0 && !input) endDash(0, 0) // carried off to somewhere else, or into the free camera
-    if (st.dash < 0 && input && st.dashRest <= 0 && (st.grounded || st.dashAir) && performance.now() / 1000 - st.dashAt < 0.12) startDash(wx, wz, wl)
-    const dashing = st.dash >= 0, target = wl > 0 ? (running ? RUN : WALK) / wl : 0
+    if (st.dash < 0 && input && able && st.dashRest <= 0 && (st.grounded || st.dashAir) && performance.now() / 1000 - st.dashAt < 0.12) {
+      if (me) release(me)
+      startDash(wx, wz, wl)
+    }
+    const dashing = st.dash >= 0, sprint = running && (!me || me.state === 'ready'), target = wl > 0 ? ((sprint ? RUN : WALK) * (me && !sprint ? pace(me) : 1)) / wl : 0
     wx *= target
     wz *= target
     const acc = st.grounded ? (wl > 0 ? 9 : 11) : 1.6
@@ -365,7 +384,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
 
     // ---- horizontal move in small sub-steps: solids push, ledges and deep water refuse (when grounded)
     const ox = st.x, oz = st.z
-    let goX = st.vx * dt, goZ = st.vz * dt, dashEnd = false
+    let goX = (st.vx + (me?.vx ?? 0)) * dt, goZ = (st.vz + (me?.vz ?? 0)) * dt, dashEnd = false
     if (dashing) {
       // the dash covers its share of the way whatever the frame rate, in the same small steps
       const u = Math.min(1, st.dash + dt / DASH_TIME), way = DASH * (dashWay(u) - dashWay(st.dash))
@@ -415,7 +434,7 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
 
     // ---- vertical: jump (buffered), gravity, landing
     const nowS = performance.now() / 1000
-    if (!aloft && (st.grounded || st.airJump) && input && nowS - st.jumpAt < 0.15) {
+    if (!aloft && (st.grounded || st.airJump) && input && able && nowS - st.jumpAt < 0.15) {
       st.jumpAt = -9
       st.airJump = st.grounded // one more is allowed before landing
       st.grounded = false
@@ -457,8 +476,10 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     }
 
     // ---- facing: movement direction in third person, view direction in first
-    const want = st.mode === 'first' ? st.camYaw : st.speed > 0.25 ? Math.atan2(st.vx, st.vz) : st.yaw
-    st.yaw += angDiff(st.yaw, want) * k(st.mode === 'first' ? 16 : 10)
+    // in a fight the character squares up to the opponent instead, and an attack keeps the line it was aimed along
+    const squared = !!me && !!foe && !sprint && !aloft && Math.hypot(foe.x - st.x, foe.z - st.z) < 7, set = me?.state === 'down' || (me?.state === 'attack' && me.t > me.wind * 0.8 && !open(me))
+    const want = st.mode === 'first' ? st.camYaw : set ? st.yaw : squared ? Math.atan2(foe.x - st.x, foe.z - st.z) : st.speed > 0.25 ? Math.atan2(st.vx, st.vz) : st.yaw
+    st.yaw += angDiff(st.yaw, want) * k(st.mode === 'first' || squared ? 16 : 10)
     const yawRate = aloft ? 0 : angDiff(st.prevYaw, st.yaw) / Math.max(dt, 1e-4)
     st.prevYaw = st.yaw
 
@@ -486,6 +507,18 @@ export function Explorer({ controls }: { controls: RefObject<CameraControls | nu
     const motion = { speed: aloft ? RUN * st.dashPose : Math.min(st.speed, RUN), grounded: st.grounded && !aloft, vy: aloft ? 0 : st.vy, yawRate, t, dash: st.dashPose }
     if (isSamurai) animateSamurai(activeRig as SamuraiRig, motion, dt)
     else animateNpcMotion(activeRig as NpcRig, motion, dt)
+    if (me) {
+      me.grounded = st.grounded && !aloft
+      if (st.stage?.rig !== activeRig || !st.stage.busy) {
+        st.stage = new Stage(activeRig)
+        st.stage.arm(fight.weapon)
+      }
+    }
+    if (st.stage) {
+      const gx = (st.x - ox) / Math.max(dt, 1e-4), gz = (st.z - oz) / Math.max(dt, 1e-4), s = Math.sin(st.yaw), c = Math.cos(st.yaw)
+      st.stage.apply(me, gx * c - gz * s, gx * s + gz * c, !st.grounded || aloft || (sprint && st.speed > 3.2), t, dt)
+      if (!st.stage.busy) st.stage = null
+    }
     if (aloft && !st.dashHalf && dashWay(st.dash) > 0.45) {
       st.dashHalf = true
       if (st.mode === 'third' && st.camDist > 1.8) fx.ghost(activeRig, 1)

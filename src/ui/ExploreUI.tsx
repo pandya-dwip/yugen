@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { CHARACTER_IDS, CHARACTER_ISLAND, CHARACTER_LABEL, explore, getSnapshot, MODE_LABEL, setCharacter, setGuide, setMode, subscribe, travelTo, type CamMode } from '../explore/store'
+import { seen, watch } from '../combat/store'
 import { TRAVEL } from '../scene/world'
 
 const ICON: Record<CamMode, string> = {
@@ -19,9 +20,22 @@ const KEYS: [string, string[]][] = [
   ['Release', ['Esc']],
   ['Return', ['R']],
 ]
+/** left and right mouse buttons, or the keys beside them */
+const FIGHT_KEYS: [string, string[]][] = [
+  ['Light', ['LMB', 'J']],
+  ['Heavy', ['F', 'K']],
+  ['Block (hold)', ['RMB', 'L']],
+  ['Parry', ['Block late']],
+  ['Dodge', ['Q']],
+  ['Air dash', ['Z']],
+  ['Move', ['W', 'A', 'S', 'D']],
+  ['Run', ['Shift']],
+  ['Camera', ['V']],
+]
 
 export function ExploreUI() {
   const s = useSyncExternalStore(subscribe, getSnapshot)
+  const { phase } = useSyncExternalStore(watch, seen), fighting = phase === 'fight' || phase === 'over'
   const [charOpen, setCharOpen] = useState(false)
   const exploring = s.mode !== 'free'
   return (
@@ -66,6 +80,7 @@ export function ExploreUI() {
                 key={id}
                 className={s.character === id ? 'active' : ''}
                 aria-pressed={s.character === id}
+                disabled={fighting}
                 title={CHARACTER_ISLAND[id]}
                 onClick={(e) => {
                   setCharacter(id)
@@ -98,11 +113,11 @@ export function ExploreUI() {
           <aside className="explore-guide" aria-label="Explore controls">
             <header>
               <span className="dot" aria-hidden />
-              <span>Exploring · {MODE_LABEL[s.mode]}</span>
+              <span>{fighting ? 'Fighting' : 'Exploring'} · {MODE_LABEL[s.mode]}</span>
               <button className="close" onClick={() => setGuide(false)} aria-label="Hide controls" title="Hide controls">×</button>
             </header>
             <dl>
-              {KEYS.map(([label, keys]) => (
+              {(fighting ? FIGHT_KEYS : KEYS).map(([label, keys]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{keys.map((k) => <kbd key={k}>{k}</kbd>)}</dd>

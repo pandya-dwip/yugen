@@ -288,6 +288,14 @@ export function animateNpcMotion(r: NpcRig, s: NpcMotion, dt: number) {
   pose(r, s, run, s.t + r.phaseOffset)
 }
 
+/** Hanging sleeves follow gravity, not the forearm. */
+export function hangSleeves(b: Record<string, THREE.Bone>, speed: number, sway: number) {
+  for (const K of ['L', 'R']) {
+    const e = boneMatrix(b['el' + K], M4).elements, down = THREE.MathUtils.clamp(e[5], -0.4, 1), fwd = e[6]
+    b['sl' + K].rotation.set(-0.95 * Math.max(0, down) * (1 - 0.35 * Math.abs(fwd)) + Math.min(0.35, speed * 0.05) + sway, 0, 0)
+  }
+}
+
 function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
   const b = r.bones, def = r.def, ph = r.phase, sn = Math.sin(ph), stoop = def.stoop ?? 0
   const w = smoothstep(0.05, 0.9, s.speed), idle = 1 - w
@@ -387,10 +395,7 @@ function pose(r: NpcRig, s: NpcMotion, run: number, t: number) {
   if (w < 0.5) (r.act ? r.act.legs : def.legs)?.(p)
 
   // ---- hanging sleeves drop with gravity whatever the forearm does
-  for (const K of ['L', 'R']) {
-    const e = boneMatrix(b['el' + K], M4).elements, down = THREE.MathUtils.clamp(e[5], -0.4, 1), fwd = e[6]
-    b['sl' + K].rotation.set(-0.95 * Math.max(0, down) * (1 - 0.35 * Math.abs(fwd)) + Math.min(0.35, s.speed * 0.05) + Math.sin(t * 1.7 + ph) * 0.03, 0, 0)
-  }
+  hangSleeves(b, s.speed, Math.sin(t * 1.7 + ph) * 0.03)
   ;(r.act?.props ?? def.props)?.(p, w)
   for (const c of def.swing ?? []) {
     const wind = (Math.sin(t * 1.9 + (c.phase ?? 0)) * 0.6 + Math.sin(t * 4.3 + (c.phase ?? 0) * 2) * 0.4) * (c.wind ?? 0.03) * (1 + s.speed * 0.35)

@@ -13,6 +13,7 @@ import { LanternLights, Props } from './Props'
 import { CloudLayers, DistantIsles, SkyDome } from './Sky'
 import { Explorer } from '../explore/Explorer'
 import { Inhabitants } from '../explore/Inhabitants'
+import { Combat } from '../combat/Combat'
 import { Wildlife } from '../wildlife/Wildlife'
 import { Village } from './VillageScene'
 import { DragonHail } from './DragonHailScene'
@@ -63,6 +64,7 @@ export function Scene({ controls, onReady }: { controls: RefObject<CameraControl
       />
       <Explorer controls={controls} />
       <Inhabitants />
+      <Combat />
       <Wildlife />
       <SkyDome />
       <CloudLayers />

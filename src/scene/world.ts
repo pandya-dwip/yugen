@@ -633,6 +633,7 @@ export const TRAVEL = [
   { name: 'The Grand Village', x: gvl(18.5, 0)[0], z: gvl(18.5, 0)[1], yaw: Math.atan2(gvl(10, 0)[0] - gvl(18.5, 0)[0], gvl(10, 0)[1] - gvl(18.5, 0)[1]) },
   { name: 'The Hollow Mountain', x: hml(0, 19)[0], z: hml(0, 19)[1], yaw: Math.atan2(hml(0, 10)[0] - hml(0, 19)[0], hml(0, 10)[1] - hml(0, 19)[1]) },
   { name: 'Battle Island', x: bil(0, 29)[0], z: bil(0, 29)[1], yaw: Math.atan2(bil(0, 20)[0] - bil(0, 29)[0], bil(0, 20)[1] - bil(0, 29)[1]) },
+  { name: 'Vermilion Court', x: bil(16.8, 3)[0], z: bil(16.8, 3)[1], yaw: Math.atan2(bil(27, 3)[0] - bil(16.8, 3)[0], bil(27, 3)[1] - bil(16.8, 3)[1]) },
   { name: 'Celestial Arena', x: sml(0, 24.5)[0], z: sml(0, 24.5)[1], yaw: Math.atan2(sml(0, 16)[0] - sml(0, 24.5)[0], sml(0, 16)[1] - sml(0, 24.5)[1]) },
   { name: 'Dragon Hail Island', x: dhl(0, DH.rim - 6)[0], z: dhl(0, DH.rim - 6)[1], yaw: Math.atan2(DH_DIR[0], DH_DIR[1]) },
 ]
