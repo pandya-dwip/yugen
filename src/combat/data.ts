@@ -4,6 +4,8 @@
 // A new weapon is an entry in WEAPONS (its numbers, guards and moves) and a mesh in arms.ts; every fighter can use it.
 // A new opponent is an entry in MINDS. Seconds, metres, and points out of 100 throughout.
 import type { CharacterId } from '../explore/store'
+import { NEW_WEAPONS } from './arsenal.ts'
+import { BODY, dress, type Base, type Body, type Feel } from './choreo.ts'
 
 type V3 = [number, number, number]
 /** A held position in character space (+z ahead, +x the fighter's left, y up, feet at 0), for a figure of common height. */
@@ -11,7 +13,7 @@ export interface Hold {
   /** right-hand grip and the way the weapon points from it */
   r: V3
   d: V3
-  /** left hand and the weapon in it (paired weapons only; otherwise the left hand is on the shaft) */
+  /** left hand, and the weapon in it if paired (used by grips 'pair' and 'free'; otherwise that hand is on the shaft) */
   l?: V3
   ld?: V3
   /** shoulders turned (+ = to the left), bent forward, hips lowered, front foot reaching out */
@@ -19,6 +21,20 @@ export interface Hold {
   lean?: number
   crouch?: number
   step?: number
+  /** the whole body turned away from the opponent (radians, + left; 2π is once round), off the ground, hips aside (+ left) and ahead */
+  turn?: number
+  hop?: number
+  sx?: number
+  sz?: number
+  /** where the feet stand: left x, z, right x, z; and a foot lifted (+ the left, − the right) */
+  feet?: [number, number, number, number]
+  up?: number
+  /** how far below the right hand the left one holds the shaft here, if not where it usually does (it slides there) */
+  grip?: number
+  /** where on the shaft the right hand holds, + toward the tip: a thrust lets it run out through the hand */
+  slide?: number
+  /** the weapon turned about its wielder's axis (feel.axis), radians */
+  spin?: number
 }
 export interface Move {
   /** wound up → halfway → struck */
@@ -33,6 +49,19 @@ export interface Move {
   arc: number
   /** metres carried forward */
   lunge: number
+  /** the chain's weight flies out and passes through these bearings (degrees, + left); a hit drags the other in (m/s) */
+  fling?: [number, number]
+  pull?: number
+  /** struck with the butt end; into the ground; with the air as well (how it is drawn) */
+  butt?: boolean
+  slam?: boolean
+  gust?: boolean
+  /** scrapes the ground on its way; cracks it; stirs it up; the pressure it sends out; turns while gathered (rad/s) */
+  drag?: boolean
+  crack?: boolean
+  dust?: boolean
+  wave?: 'flat' | 'up' | 'ground' | 'thrust'
+  whirl?: number
 }
 /** seconds to wind up, in which it can land, and to recover, before anyone's speed is applied */
 export interface Tempo { wind: number; hit: number; rest: number; damage: number }
@@ -54,17 +83,23 @@ export interface Weapon {
   /** how many light attacks chain before the last, stronger one lands, and how long the next may wait */
   chain: number
   window: number
-  /** one in each hand, or how far behind the right hand the left one grips */
-  grip: 'pair' | number
+  /** × what a blocked heavy costs the other's stamina */
+  crush?: number
+  /** one in each hand, one hand only, or how far behind the right hand the left one grips */
+  grip: 'pair' | 'free' | number
   ready: Hold
   block: Hold
   lights: Move[]
   /** on its own, and as the end of a combo */
   heavies: [Move, Move]
+  /** the gathered blow; the gesture every recovery passes through; rhythm and bearing (all three from choreo.ts) */
+  charged: Move
+  settle: Hold
+  feel: Feel
 }
 
 const D = Math.PI / 180
-const katana: Weapon = {
+const katana: Base = {
   name: 'Katana', jp: '刀', note: 'Even in everything. Long cuts, a firm guard.',
   speed: 1, damage: 1, reach: 2.05, recovery: 1,
   light: { wind: 0.2, hit: 0.1, rest: 0.34, damage: 5.5 },
@@ -109,8 +144,8 @@ const katana: Weapon = {
 }
 
 const RL: V3 = [-0.17, 1.12, 0.36], RLd: V3 = [0.15, 0.6, 0.78], LL: V3 = [0.15, 1.2, 0.42], LLd: V3 = [-0.2, 0.72, 0.66]
-const twinBlades: Weapon = {
-  name: 'Twin blades', jp: '双剣', note: 'Quick and close. Thin guard, long combos.',
+const twinBlades: Base = {
+  name: 'Dual Ninjato', jp: '双忍刀', note: 'Quick and close. Thin guard, long combos.',
   speed: 1.2, damage: 0.68, reach: 1.6, recovery: 0.8,
   light: { wind: 0.17, hit: 0.09, rest: 0.26, damage: 5.5 },
   heavy: { wind: 0.38, hit: 0.15, rest: 0.46, damage: 13.5 },
@@ -153,8 +188,8 @@ const twinBlades: Weapon = {
   ],
 }
 
-const staff: Weapon = {
-  name: 'Staff', jp: '棍', note: 'The longest reach and the surest guard. Unhurried.',
+const staff: Base = {
+  name: 'Bo Staff', jp: '棒', note: 'The longest reach and the surest guard. Unhurried.',
   speed: 0.92, damage: 0.94, reach: 2.4, recovery: 1.08,
   light: { wind: 0.23, hit: 0.12, rest: 0.34, damage: 5.5 },
   heavy: { wind: 0.5, hit: 0.16, rest: 0.56, damage: 12.5 },
@@ -170,7 +205,7 @@ const staff: Weapon = {
     { // the butt end, swung up
       from: { r: [0.02, 1.02, 0.46], d: [0.3, -0.3, 0.9], twist: 0.35 },
       via: { r: [-0.12, 1.2, 0.36], d: [-0.75, 0.65, 0.1], twist: -0.1 },
-      to: { r: [-0.12, 1.3, 0.24], d: [-0.3, 0.12, -0.95], twist: -0.5, lean: 0.1, step: 0.16 }, arc: 90 * D, lunge: 0.45, reach: 0.82, wind: 0.8,
+      to: { r: [-0.12, 1.3, 0.24], d: [-0.3, 0.12, -0.95], twist: -0.5, lean: 0.1, step: 0.16 }, arc: 90 * D, lunge: 0.45, reach: 0.82, wind: 0.8, butt: true,
     },
     { // thrust down the middle
       from: { r: [-0.08, 1.12, 0.36], d: [-0.12, 0.08, 1], twist: -0.35 },
@@ -197,8 +232,9 @@ const staff: Weapon = {
   ],
 }
 
-export const WEAPONS = { katana, twinBlades, staff }
-export type WeaponId = keyof typeof WEAPONS
+const PLAIN = { katana, twinBlades, staff, ...NEW_WEAPONS }
+export const WEAPONS: Record<keyof typeof PLAIN, Weapon> = dress(PLAIN)
+export type WeaponId = keyof typeof PLAIN
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[]
 
 /** How a fighter fights, whatever is in their hands. */
@@ -222,6 +258,7 @@ export interface Style {
   pace: number
   /** the way they carry themselves, added to the weapon's guard */
   stance: { up: number; ahead: number; point: number; lean: number; crouch: number; twist: number; lead: 1 | -1; width: number }
+  body: Body
 }
 export const FIGHTERS = ['samurai', 'rogueNinja', 'oldMaster'] as const satisfies readonly CharacterId[]
 export type FighterId = (typeof FIGHTERS)[number]
@@ -229,17 +266,17 @@ export const STYLES: Record<FighterId, Style> = {
   samurai: {
     note: 'Balanced and strong. Deliberate three-step combos.',
     speed: 1, recovery: 1, damage: 1.15, guard: 1, order: [0, 1, 2], chain: 0, parry: 0.18, counter: 1.5, dodge: 2.3, dodgeCost: 24, regen: 24, pace: 1,
-    stance: { up: 0, ahead: 0, point: 0, lean: 0.04, crouch: 0.05, twist: 0, lead: -1, width: 1 },
+    stance: { up: 0, ahead: 0, point: 0, lean: 0.04, crouch: 0.05, twist: 0, lead: -1, width: 1 }, body: BODY.samurai,
   },
   rogueNinja: {
     note: 'Fast hands, fast feet. Little weight behind each blow.',
     speed: 1.28, recovery: 0.74, damage: 0.76, guard: 0.85, order: [0, 1, 3, 2, 1], chain: 1, parry: 0.15, counter: 1.6, dodge: 3.1, dodgeCost: 17, regen: 30, pace: 1.25,
-    stance: { up: -0.08, ahead: -0.06, point: -0.1, lean: 0.2, crouch: 0.14, twist: -0.25, lead: 1, width: 1.25 },
+    stance: { up: -0.08, ahead: -0.06, point: -0.1, lean: 0.2, crouch: 0.14, twist: -0.25, lead: 1, width: 1.25 }, body: BODY.rogueNinja,
   },
   oldMaster: {
     note: 'Patient. The safest guard, and a counter that ends arguments.',
     speed: 0.88, recovery: 1.05, damage: 1.2, guard: 1.12, order: [2, 0], chain: -1, parry: 0.26, counter: 2.1, dodge: 1.8, dodgeCost: 22, regen: 21, pace: 0.88,
-    stance: { up: -0.04, ahead: 0.02, point: -0.55, lean: -0.05, crouch: 0, twist: 0.1, lead: -1, width: 0.8 },
+    stance: { up: -0.04, ahead: 0.02, point: -0.55, lean: -0.05, crouch: 0, twist: 0.1, lead: -1, width: 0.8 }, body: BODY.oldMaster,
   },
 }
 
@@ -248,6 +285,8 @@ export const RULES = {
   heavyCost: 20, blockCost: 22, regenWait: 0.8,
   /** a press this early still counts */
   buffer: 0.4,
+  /** an attack still held after this long is gathered instead: seconds to full, share of damage and guard cost it adds */
+  hold: 0.2, charge: 0.8, chargePower: 0.6, chargeCost: 0.4,
   dodge: { time: 0.36, safe: [0, 0.27], rest: 0.14 },
   /** a guard has to have been down this long for raising it to parry */
   parryRest: 0.35,
@@ -272,14 +311,15 @@ export interface Mind {
   counter: number
   /** of a block being timed well enough to parry */
   parry: number
-  /** of a heavy attack, and how long its combos run */
+  /** of a heavy attack, of gathering for one, and how long its combos run */
   heavy: number
+  charge: number
   combo: number
 }
 export const MINDS = {
-  steady: { name: 'Steady', note: 'Keeps the distance and waits for a mistake.', style: 'samurai', weapon: 'katana', react: 0.24, rest: [0.9, 1.8], block: 0.5, dodge: 0.12, counter: 0.5, parry: 0.15, heavy: 0.25, combo: 2 },
-  fierce: { name: 'Fierce', note: 'Presses forward and seldom blocks.', style: 'rogueNinja', weapon: 'twinBlades', react: 0.28, rest: [0.4, 1.0], block: 0.28, dodge: 0.32, counter: 0.4, parry: 0.1, heavy: 0.3, combo: 4 },
-  guarded: { name: 'Guarded', note: 'Blocks well and answers harder.', style: 'oldMaster', weapon: 'staff', react: 0.18, rest: [1.2, 2.2], block: 0.72, dodge: 0.08, counter: 0.7, parry: 0.28, heavy: 0.35, combo: 2 },
+  steady: { name: 'Steady', note: 'Keeps the distance and waits for a mistake.', style: 'samurai', weapon: 'katana', react: 0.24, rest: [0.9, 1.8], block: 0.5, dodge: 0.12, counter: 0.5, parry: 0.15, heavy: 0.25, charge: 0.3, combo: 2 },
+  fierce: { name: 'Fierce', note: 'Presses forward and seldom blocks.', style: 'rogueNinja', weapon: 'twinBlades', react: 0.28, rest: [0.4, 1.0], block: 0.28, dodge: 0.32, counter: 0.4, parry: 0.1, heavy: 0.3, charge: 0.2, combo: 4 },
+  guarded: { name: 'Guarded', note: 'Blocks well and answers harder.', style: 'oldMaster', weapon: 'staff', react: 0.18, rest: [1.2, 2.2], block: 0.72, dodge: 0.08, counter: 0.7, parry: 0.28, heavy: 0.35, charge: 0.45, combo: 2 },
 } satisfies Record<string, Mind>
 export type MindId = keyof typeof MINDS
 export const MIND_IDS = Object.keys(MINDS) as MindId[]

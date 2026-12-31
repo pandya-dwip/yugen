@@ -3,6 +3,8 @@
 import { explore, setCharacter } from '../explore/store'
 import { FIGHTERS, MINDS, STYLES, type FighterId, type MindId, type WeaponId } from './data'
 import type { Attack, Fighter } from './fighter'
+import type { Effects } from './fx'
+import type { Stage } from './pose'
 
 export type Phase = 'none' | 'choose' | 'fight' | 'over'
 export const fight = {
@@ -17,14 +19,22 @@ export const fight = {
   foe: null as Fighter | null,
   /** held and pressed since the last frame; what to do about them is up to the fighter */
   block: false,
+  /** the light attack is still held down */
+  hold: false,
+  /** how the player's fighter is shown (set by Explorer), and the camera shake a blow asks for, 0–1 */
+  stage: null as Stage | null,
+  kick: 0,
+  /** the effects pool, also used for dust underfoot; 0–1: how nearly the air dash is ready again */
+  fx: null as Effects | null,
+  dash: 1,
   want: null as Attack | null,
   dodge: false,
   /** the way the player's keys point, in the world */
   wx: 0,
   wz: 0,
 }
-export const hud: { bars: Record<'hp' | 'stamina' | 'foe' | 'foeStamina', HTMLElement | null>; word: (w: string) => void; hurt: () => void } =
-  { bars: { hp: null, stamina: null, foe: null, foeStamina: null }, word: () => {}, hurt: () => {} }
+export const hud: { bars: Record<'hp' | 'stamina' | 'foe' | 'foeStamina' | 'charge' | 'dash', HTMLElement | null>; word: (w: string) => void; hurt: () => void } =
+  { bars: { hp: null, stamina: null, foe: null, foeStamina: null, charge: null, dash: null }, word: () => {}, hurt: () => {} }
 
 const subs = new Set<() => void>()
 const take = () => ({ phase: fight.phase, near: fight.near, weapon: fight.weapon, mind: fight.mind, won: fight.won })

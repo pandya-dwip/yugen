@@ -1051,9 +1051,12 @@ function buildSode(side: number): Bucket {
   return b
 }
 
-function buildArm(): { sh: Bucket; el: Bucket } {
+/** elbow to wrist */
+export const WRIST = 0.25
+function buildArm(): { sh: Bucket; el: Bucket; ha: Bucket } {
   const sh = makeBucket()
   const el = makeBucket()
+  const ha = makeBucket()
 
   // Upper arm: rounded deltoid + gently flared kimono sleeve with dark crimson inner cuff lining
   push(sh, 'fabric', tf(new THREE.SphereGeometry(0.072, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.01, 0), PAL.kimono, 0.82, 0.98)
@@ -1082,20 +1085,22 @@ function buildArm(): { sh: Bucket; el: Bucket } {
 
   // Sculpted hand: armored tekkō back plate, palm, thumb, and articulated finger cluster
   // palm
-  push(el, 'skin', tf(new THREE.BoxGeometry(0.034, 0.068, 0.056), 0, -0.282, 0.008), PAL.skin, 0.82, 0.98)
+  push(ha, 'skin', tf(new THREE.BoxGeometry(0.034, 0.068, 0.056), 0, -0.282, 0.008), PAL.skin, 0.82, 0.98)
   // curved tekkō armored back-of-hand plate
-  push(el, 'lacquer', tf(archPanel(0.052, 0.046, 0.064, 0.01, 0.008, 4), 0, -0.252, -0.024, -0.18, Math.PI), PAL.lacquerMid, 0.78, 1.04)
-  push(el, 'metal', tf(new THREE.BoxGeometry(0.044, 0.008, 0.012), 0, -0.314, -0.022), PAL.gold, 0.86, 1.1)
+  push(ha, 'lacquer', tf(archPanel(0.052, 0.046, 0.064, 0.01, 0.008, 4), 0, -0.252, -0.024, -0.18, Math.PI), PAL.lacquerMid, 0.78, 1.04)
+  push(ha, 'metal', tf(new THREE.BoxGeometry(0.044, 0.008, 0.012), 0, -0.314, -0.022), PAL.gold, 0.86, 1.1)
   // opposable thumb
-  push(el, 'skin', tf(new THREE.CylinderGeometry(0.009, 0.011, 0.044, 6), 0, -0.292, 0.046, 0.78, 0, 0), PAL.skinShade, 0.82, 0.98)
+  push(ha, 'skin', tf(new THREE.CylinderGeometry(0.009, 0.011, 0.044, 6), 0, -0.292, 0.046, 0.78, 0, 0), PAL.skinShade, 0.82, 0.98)
   // 4 distinct gently-curled fingers (martial grip silhouette!)
   for (let i = 0; i < 4; i++) {
     const fz = -0.012 + i * 0.0145
     const flen = i === 1 || i === 2 ? 0.048 : 0.041
-    push(el, 'skin', tf(new THREE.CylinderGeometry(0.0065, 0.008, flen, 6), 0.008, -0.332, fz, 0, 0, 0.36), PAL.skin, 0.8, 0.98)
+    push(ha, 'skin', tf(new THREE.CylinderGeometry(0.0065, 0.008, flen, 6), 0.008, -0.332, fz, 0, 0, 0.36), PAL.skin, 0.8, 0.98)
   }
 
-  return { sh, el }
+  // modelled along the forearm, hung from the wrist
+  for (const list of Object.values(ha)) for (const g of list) g.translate(0, WRIST, 0)
+  return { sh, el, ha }
 }
 
 function buildPelvis(): { pelvis: Bucket; kusazuri: Array<{ x: number; y: number; z: number; ry: number; rx: number; b: Bucket }>; cloth: Bucket } {
@@ -1177,9 +1182,12 @@ function buildPelvis(): { pelvis: Bucket; kusazuri: Array<{ x: number; y: number
   return { pelvis: b, kusazuri, cloth }
 }
 
-function buildLeg(side: number): { hip: Bucket; knee: Bucket } {
+/** knee to ankle */
+export const ANKLE = 0.38
+function buildLeg(side: number): { hip: Bucket; knee: Bucket; an: Bucket } {
   const hip = makeBucket()
   const knee = makeBucket()
+  const an = makeBucket()
 
   // Thigh: sculpted pleated wide hakama leg
   push(hip, 'fabric', tf(pleatedTube(0.118, 0.148, 0.45, 7, 0.018, 1.04), 0, 0.0, 0), PAL.hakama, 0.7, 0.96)
@@ -1214,18 +1222,19 @@ function buildLeg(side: number): { hip: Bucket; knee: Bucket } {
   }
 
   // Foot: contoured ivory tabi sock + woven straw waraji sandal + crimson straps (flat sole at y = -0.45)
-  push(knee, 'fabric', tf(new THREE.CylinderGeometry(0.048, 0.052, 0.085, 10), 0, -0.378, 0), PAL.tabi, 0.82, 0.98)
+  push(an, 'fabric', tf(new THREE.CylinderGeometry(0.048, 0.052, 0.085, 10), 0, -0.378, 0), PAL.tabi, 0.82, 0.98)
   // tabi heel + split-toe front contour
-  push(knee, 'fabric', tf(new THREE.BoxGeometry(0.086, 0.046, 0.135), 0, -0.412, 0.016), PAL.tabi, 0.8, 0.98)
-  push(knee, 'fabric', tf(new THREE.SphereGeometry(0.024, 8, 6), 0.022, -0.418, 0.104, 0, 0, 0, 0.95, 0.78, 1.25), PAL.tabi, 0.84, 0.98) // big toe
-  push(knee, 'fabric', tf(new THREE.SphereGeometry(0.032, 8, 6), -0.014, -0.418, 0.1, 0, 0, 0, 1.05, 0.74, 1.25), PAL.tabi, 0.84, 0.98) // outer toes
+  push(an, 'fabric', tf(new THREE.BoxGeometry(0.086, 0.046, 0.135), 0, -0.412, 0.016), PAL.tabi, 0.8, 0.98)
+  push(an, 'fabric', tf(new THREE.SphereGeometry(0.024, 8, 6), 0.022, -0.418, 0.104, 0, 0, 0, 0.95, 0.78, 1.25), PAL.tabi, 0.84, 0.98) // big toe
+  push(an, 'fabric', tf(new THREE.SphereGeometry(0.032, 8, 6), -0.014, -0.418, 0.1, 0, 0, 0, 1.05, 0.74, 1.25), PAL.tabi, 0.84, 0.98) // outer toes
   // braided straw waraji sole resting precisely at y = -0.45
-  push(knee, 'leather', tf(new THREE.BoxGeometry(0.104, 0.02, 0.228), 0, -0.44, 0.044), PAL.straw, 0.72, 0.96)
+  push(an, 'leather', tf(new THREE.BoxGeometry(0.104, 0.02, 0.228), 0, -0.44, 0.044), PAL.straw, 0.72, 0.96)
   // crimson sandal ankle ties
-  push(knee, 'fabric', tf(new THREE.TorusGeometry(0.052, 0.006, 5, 12), 0, -0.398, -0.004, Math.PI / 2), PAL.crimson, 0.78, 1.02)
-  push(knee, 'fabric', tf(new THREE.BoxGeometry(0.012, 0.012, 0.125), 0, -0.408, 0.095, 0.36), PAL.crimson, 0.8, 1.02)
+  push(an, 'fabric', tf(new THREE.TorusGeometry(0.052, 0.006, 5, 12), 0, -0.398, -0.004, Math.PI / 2), PAL.crimson, 0.78, 1.02)
+  push(an, 'fabric', tf(new THREE.BoxGeometry(0.012, 0.012, 0.125), 0, -0.408, 0.095, 0.36), PAL.crimson, 0.8, 1.02)
 
-  return { hip, knee }
+  for (const list of Object.values(an)) for (const g of list) g.translate(0, ANKLE, 0)
+  return { hip, knee, an }
 }
 
 // ---------- Rig assembly ----------
@@ -1284,7 +1293,8 @@ export function buildSamurai() {
     const built = buildArm()
     const sh = addGrp(torso, s * 0.242, 0.415, 0, built.sh)
     const el = addGrp(sh, 0, -0.295, 0, built.el)
-    return { sh, el }
+    const ha = addGrp(el, 0, -WRIST, 0, built.ha)
+    return { sh, el, ha }
   }
   const armL = makeArm(1)
   const armR = makeArm(-1)
@@ -1299,7 +1309,8 @@ export function buildSamurai() {
     const built = buildLeg(s)
     const hip = addGrp(body, s * 0.102, 0.92, 0, built.hip)
     const knee = addGrp(hip, 0, -0.47, 0, built.knee)
-    return { hip, knee }
+    const an = addGrp(knee, 0, -ANKLE, 0, built.an)
+    return { hip, knee, an }
   }
   const legL = makeLeg(1)
   const legR = makeLeg(-1)

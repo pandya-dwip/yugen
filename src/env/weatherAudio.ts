@@ -64,6 +64,9 @@ export function startAudio() {
   bed.snow = loop(brown, 'bandpass', 520, 0.6)
 }
 
+/** for other sounds of the world: null while sound is off or not yet allowed */
+export const audioBus = () => (ctx && weather.sound && ctx.state === 'running' ? { c: ctx, out: master } : null)
+
 // browsers only allow audio after a gesture: the first click or key in the world starts it
 const wake = () => weather.sound && startAudio()
 addEventListener('pointerdown', wake)

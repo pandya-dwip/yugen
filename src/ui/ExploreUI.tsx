@@ -24,6 +24,7 @@ const KEYS: [string, string[]][] = [
 const FIGHT_KEYS: [string, string[]][] = [
   ['Light', ['LMB', 'J']],
   ['Heavy', ['F', 'K']],
+  ['Charged heavy', ['Hold LMB', 'J']],
   ['Block (hold)', ['RMB', 'L']],
   ['Parry', ['Block late']],
   ['Dodge', ['Q']],

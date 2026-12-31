@@ -1,6 +1,7 @@
 // The rules, tried out: node src/combat/check.ts
 import { MINDS, STYLES, WEAPONS, WEAPON_IDS, FIGHTERS, type FighterId, type WeaponId } from './data.ts'
-import { dodge, guard, makeFighter, press, reaches, strike, striking, tick, type Fighter, type Outcome } from './fighter.ts'
+import { dodge, guard, head, letGo, makeFighter, press, reaches, strike, striking, tick, type Fighter, type Outcome } from './fighter.ts'
+import type { Hold, Move } from './data.ts'
 import { decide, think } from './mind.ts'
 
 const ok = (c: unknown, what: string) => { if (!c) throw new Error('✗ ' + what) }
@@ -69,6 +70,66 @@ const run = (a: Fighter, b: Fighter, s: number, each?: (t: number) => void) => {
   const got = run(a, b, 1, () => { if (a.state === 'attack' && Math.abs(a.t - (a.wind - 0.06)) < DT / 2) dodge(b, 1, 0) })
   ok(got.join() === 'evade' && b.hp === 100 && b.stamina < 100, 'a dodge evades: ' + got)
 }
+for (const w of WEAPON_IDS) for (const who of FIGHTERS) { // held: one gathered blow, stronger than a plain heavy one, once
+  const plain = pair(who, 'samurai', w), full = pair(who, 'samurai', w)
+  press(plain[0], 'heavy')
+  run(...plain, 2.5)
+  const [a, b] = full
+  press(a, 'light', true)
+  let kept = 0
+  const got = run(a, b, 6, (t) => { if (a.state === 'charge') kept = a.charge; if (t > 2) letGo(a) })
+  ok(got.length === 1 && kept === 1 && b.hp < plain[1].hp && a.serial === 2, `${who} ${w}: one full charged blow: ${got} ${kept} ${a.serial}`)
+  ok(a.state === 'ready', 'and back to rest')
+  press(a, 'light', true)
+  run(a, b, 0.05)
+  letGo(a)
+  run(a, b, 2)
+  ok(a.serial === 3 && a.stamina === 100, w + ': a tap stays a light attack')
+}
+{ // a charge gives way to a guard, a dodge and a blow, and needs a new press to start again
+  const [a, b] = pair()
+  press(a, 'light', true)
+  run(a, b, 0.5)
+  ok(a.state === 'charge' && b.hp === 100, 'gathering')
+  guard(a, true)
+  run(a, b, 0.2)
+  ok(a.state === 'guard', 'a guard ends it')
+  guard(a, false)
+  run(a, b, 1)
+  ok(a.state === 'ready', 'and it does not come back by itself')
+  press(a, 'light', true)
+  run(a, b, 0.5)
+  press(b, 'light')
+  run(a, b, 0.6)
+  ok((a.state as string) !== 'charge' && a.hp < 100, 'a blow ends it')
+}
+{ // identity without the weapon in sight: hips, feet, turns, leaps and shoulders alone tell any two of the 98 attacks apart
+  const f = (h: Hold) => [(h.twist ?? 0) * 0.6, (h.lean ?? 0) * 1.2, (h.crouch ?? 0) * 2, (h.turn ?? 0) * 0.5, (h.hop ?? 0) * 2, (h.sx ?? 0) * 1.5, (h.sz ?? 0) * 1.5, ...h.feet!, h.up ?? 0]
+  const body = (m: Move) => [...f(m.from), ...f(m.via), ...f(m.to)]
+  const all = WEAPON_IDS.flatMap((w) => [...WEAPONS[w].lights, ...WEAPONS[w].heavies, WEAPONS[w].charged].map((m, i) => ({ n: w + ' ' + ['L1', 'L2', 'L3', 'L4', 'H1', 'H2', 'C'][i], v: body(m) })))
+  ok(all.length === 98, 'seven attacks for each of fourteen weapons')
+  const near = all.flatMap((a, i) => all.slice(i + 1).map((b) => ({ d: Math.hypot(...a.v.map((x, k) => x - b.v[k])), n: a.n + ' / ' + b.n }))).sort((a, b) => a.d - b.d)
+  console.log('most alike:', near.slice(0, 5).map((x) => x.n + ' ' + x.d.toFixed(2)).join(', '), '· median', near[near.length >> 1].d.toFixed(2))
+  ok(near[0].d > 0.4, 'every attack has its own body movement: ' + near[0].n)
+}
+for (const w of WEAPON_IDS) { // the way they are going shapes the attack: closing in, falling back, to either side, and out of a dodge
+  const go = (x: number, z: number, dodged = false) => {
+    const [a, b] = pair('samurai', 'samurai', w)
+    b.z = 9
+    if (dodged) (dodge(a, x, z), run(a, b, 0.52), head(a, 0, 0))
+    else head(a, x, z)
+    const x0 = a.x, z0 = a.z
+    press(a, 'light')
+    tick(a, DT)
+    const m = a.move!
+    for (let t = 0; t < 1.2; t += DT) (tick(a, DT), (a.x += a.vx * DT), (a.z += a.vz * DT))
+    return { m, x: a.x - x0, z: a.z - z0 }
+  }
+  const still = go(0, 0), on = go(0, 1), back = go(0, -1), left = go(1, 0), right = go(-1, 0)
+  ok(on.z > back.z + 0.3 && back.z < 0 && left.x > 0.2 && right.x < -0.2 && Math.abs(still.x) < 1e-6, w + ' goes with the feet')
+  ok(new Set([on.m, back.m, left.m, right.m]).size === 4, w + ' has an answer to each direction')
+  ok(go(1, 0, true).x > 0.2, w + ' cuts out of a dodge')
+}
 { // reach, facing, height
   const [a, b] = pair()
   a.move = WEAPONS.katana.lights[0]
@@ -84,7 +145,7 @@ const run = (a: Fighter, b: Fighter, s: number, each?: (t: number) => void) => {
 // identity: the same weapon in three pairs of hands, and three weapons in one
 const sig = (who: FighterId, w: WeaponId) => { const [a, b] = pair(who, 'samurai', w); press(a, 'light'); tick(a, DT); tick(b, DT); return [a.wind, a.rest, a.power].map((v) => v.toFixed(3)).join() }
 for (const w of WEAPON_IDS) ok(new Set(FIGHTERS.map((f) => sig(f, w))).size === 3, w + ' differs by fighter')
-for (const f of FIGHTERS) ok(new Set(WEAPON_IDS.map((w) => sig(f, w))).size === 3, f + ' differs by weapon')
+for (const f of FIGHTERS) ok(new Set(WEAPON_IDS.map((w) => sig(f, w))).size === WEAPON_IDS.length, f + ' differs by weapon')
 for (const s of Object.values(STYLES)) for (const w of Object.values(WEAPONS)) ok(s.order.every((i) => i < w.lights.length), 'every combo step exists')
 
 // minds against each other: every fight ends, nobody is stuck, every kind of thing happens

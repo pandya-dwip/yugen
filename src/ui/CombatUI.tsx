@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { FIGHTERS, MIND_IDS, MINDS, STYLES, WEAPON_IDS, WEAPONS } from '../combat/data'
+import { FIGHTERS, MIND_IDS, MINDS, STYLES, WEAPONS } from '../combat/data'
+import { ARENAS } from '../combat/arsenal'
 import { choose, hud, isFighter, pickFighter, seen, set, watch } from '../combat/store'
 import { CHARACTER_LABEL, explore, getSnapshot, setMode, subscribe } from '../explore/store'
 
@@ -23,7 +24,7 @@ function Row<T extends string>({ label, ids, value, on, text }: { label: string;
 }
 
 const Bar = ({ of, label }: { of: keyof typeof hud.bars; label: string }) => (
-  <div className={'bar ' + of} role="img" aria-label={label}><i ref={(el) => { hud.bars[of] = el }} /></div>
+  <div className={'bar ' + of} role="img" aria-label={label}><s /><i ref={(el) => { hud.bars[of] = el }} /></div>
 )
 
 /** Before, during and after a fight: the invitation, the choice of weapon, two pairs of bars, the result. */
@@ -58,7 +59,7 @@ export function CombatUI() {
           <button type="button" className="close" onClick={() => set({ phase: 'none' })} aria-label="Close" title="Close (Esc)">×</button>
         </header>
         <Row label="Fighter" ids={FIGHTERS} value={character} on={pickFighter} text={(id) => [CHARACTER_LABEL[id], STYLES[id].note]} />
-        <Row label="Weapon" ids={WEAPON_IDS} value={f.weapon} on={(weapon) => set({ weapon })} text={(id) => [`${WEAPONS[id].name} ${WEAPONS[id].jp}`, WEAPONS[id].note]} />
+        {ARENAS.map(([label, ids]) => <Row key={label} label={label} ids={ids} value={f.weapon} on={(weapon) => set({ weapon })} text={(id) => [`${WEAPONS[id].name} ${WEAPONS[id].jp}`, WEAPONS[id].note]} />)}
         <Row label="Opponent" ids={MIND_IDS} value={f.mind} on={(mind) => set({ mind })} text={(id) => [`${MINDS[id].name} · ${WEAPONS[MINDS[id].weapon].name}`, MINDS[id].note]} />
         <button className="begin" disabled={!isFighter(character)} autoFocus>{isFighter(character) ? 'Begin' : 'Choose a fighter'}</button>
       </form>
@@ -67,10 +68,10 @@ export function CombatUI() {
   return (
     <div className="hud">
       <div className="hurt" ref={hurt} aria-hidden />
-      <div className="side foe-side"><span>Sparring partner · {MINDS[f.mind].name}</span><Bar of="foe" label="Opponent's health" /><Bar of="foeStamina" label="Opponent's stamina" /></div>
+      <div className="side foe-side"><b className="crest" aria-hidden>{WEAPONS[MINDS[f.mind].weapon].jp[0]}</b><span>Sparring partner · {MINDS[f.mind].name}</span><Bar of="foe" label="Opponent's health" /><Bar of="foeStamina" label="Opponent's stamina" /></div>
       <p className="word" ref={word} aria-live="polite" />
       {f.phase === 'over' && <p className="verdict" role="status">{f.won ? 'Victory' : 'Defeat'}<span aria-hidden>{f.won ? '勝' : '敗'}</span></p>}
-      <div className="side my-side"><Bar of="hp" label="Your health" /><Bar of="stamina" label="Your stamina" /><span>{CHARACTER_LABEL[character]} · {WEAPONS[f.weapon].name}</span></div>
+      <div className="side my-side"><Bar of="charge" label="Charge" /><b className="crest" aria-hidden>{WEAPONS[f.weapon].jp[0]}</b><Bar of="hp" label="Your health" /><Bar of="stamina" label="Your stamina" /><Bar of="dash" label="Air dash" /><span>{CHARACTER_LABEL[character]} · {WEAPONS[f.weapon].name}</span></div>
     </div>
   )
 }
